@@ -47,9 +47,10 @@ export default function SchoolVisit() {
   const [leftDraft, setLeftDraft] = useState(null)
 
   function pickDate(next) {
-    if (!isPlausibleDate(next)) return setTyped(next)
-    setTyped(null)
-    if (next === date) return
+    // The input keeps what was typed until blur. Writing the old date back while the URL is still
+    // catching up would reset the browser's digit buffer, so "15" would come out as "05".
+    setTyped(next)
+    if (!isPlausibleDate(next) || next === date) return
     if (next === leftDraft) setLeftDraft(null)
     else if (readDraft(school, date)) setLeftDraft(date)
     setParams({ school, date: next }, { replace: true })
@@ -70,7 +71,7 @@ export default function SchoolVisit() {
           <p role="status" className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-800">
             ⚠️ התשובות שמילאת בתאריך {fullDate(leftDraft)} לא נשמרו בביקור. הן לא עברו לתאריך החדש, אלא נשארו כטיוטה
             תחת {fullDate(leftDraft)}.{' '}
-            <button type="button" className="underline" onClick={() => pickDate(leftDraft)}>חזור לתאריך הזה</button>
+            <button type="button" className="underline" onClick={() => { pickDate(leftDraft); setTyped(null) }}>חזור לתאריך הזה</button>
           </p>
         )}
       </div>

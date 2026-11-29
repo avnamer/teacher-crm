@@ -8,7 +8,7 @@ import { loadMondayDay, MONDAY_STATUSES } from '../lib/mondayDays.js'
 import { loadSchoolProgress, loadTeamProgress, buildProgress } from '../lib/schoolProgress.js'
 import { RoleColumn } from '../components/ProgressBars.jsx'
 import TeamProgress from '../components/TeamProgress.jsx'
-import { loadSchoolLocation, saveSchoolLocation, clearSchoolLocation, mapsPinUrl } from '../lib/schoolLocations.js'
+import { loadSchoolLocation, saveSchoolLocation, clearSchoolLocation, mapsPinUrl, wazeNavUrl } from '../lib/schoolLocations.js'
 import { allSchools, teacherSchools, teamsInSchool, studentCount, formatTeam } from '../lib/teams.js'
 import {
   schoolTeachers, similarSchoolNames, openTeacherTasks, closeTeacherTask, adminTasksForSchool, TASK_SOURCE,
@@ -420,6 +420,7 @@ function LocationSection({ school }) {
                 <span className="text-gray-800 font-medium">{loc.label || 'מיקום שמור'}</span>
                 <span dir="ltr" className="text-gray-500">{loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}</span>
                 <a href={mapsPinUrl(loc)} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">פתח במפות</a>
+                <a href={wazeNavUrl(loc)} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">פתח ב-Waze</a>
               </>
             ) : (
               <span className="text-gray-500">לא הוגדר מיקום</span>

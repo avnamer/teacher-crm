@@ -55,7 +55,7 @@ copying them into pages:
 - `whatsapp.js`: phone → E.164, template resolution, click-to-chat URL, send driver
 - `adminTasks.js`: the admin's personal tasks ("המשימות שלי" panel on the dashboard) — reads/edits `metadata.action_items` on the `is_admin_row` contact's `interactions` rows; monthly recurring tasks spawn the next occurrence as a new row on mark-done
 - `teams.js`: a teacher's teams ("נבחרות", `custom_fields.teams`) — which school each team belongs to (`teamSchool`), every school a teacher is linked to, grade options, teaching days/hours (`planOf`, `formatPlan`). Edited only in `components/TeamsCard.jsx` on the teacher page
-- `schoolLocations.js`: a school's pinned location (`school_locations` row; the pasted Google Maps link is resolved to coordinates by the backend) — used by the monday-trips-sync skill to price drives
+- `schoolLocations.js`: a school's pinned location (`school_locations` row; the pasted Google Maps link is resolved to coordinates by the backend) — used by the monday-trips-sync skill to price drives; the Google Maps and Waze links are built from the saved coordinates
 - `schools.js`: the Schools page's derivations — school teachers, open teacher tasks (meeting copies merged), which admin tasks concern a school (linked teacher, else school/teacher name in the text), which records count as meeting history, short-summary caching
 - `voiceLogActions.js`: save/approve logic for voice-log routes; `mergeOrCreateMeeting` folds an approved meeting voice-log into a same-day pre-scheduled meeting's `interactions` rows (or creates a fresh group) instead of writing a disconnected row
 

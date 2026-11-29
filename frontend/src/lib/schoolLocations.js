@@ -31,5 +31,8 @@ export async function clearSchoolLocation(school) {
   if (error) throw error
 }
 
+/** Link that starts Waze navigation to the pin (opens the app on a phone, Waze web otherwise). */
+export const wazeNavUrl = loc => `https://waze.com/ul?ll=${loc.lat},${loc.lng}&navigate=yes`
+
 /** Link that opens the pin in Google Maps. */
 export const mapsPinUrl = loc => `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`

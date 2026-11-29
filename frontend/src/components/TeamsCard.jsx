@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase.js'
 import { isAdminRow } from '../lib/teachers.js'
 import {
   MAX_TEAMS, GRADES, teamsOf, teachesOtherSchool, teamSchool, formatTeam, gradesOf, allSchools, sortGrades,
-  DAYS, PERIODS, planOf, formatPlan,
+  DAYS, PERIODS, planOf, formatPlan, newTeamId,
 } from '../lib/teams.js'
 
 // The teacher's teams ("נבחרות") on her page — the only place they're edited (see
@@ -62,6 +62,7 @@ export default function TeamsCard({ contact, onSaved }) {
 
   async function startEdit() {
     setRows(teams.map(t => ({
+      id: t.id,
       grades: gradesOf(t),
       students: t.students ?? '',
       school: (multiSchool && t.school) || '', // '' = the primary school
@@ -113,6 +114,7 @@ export default function TeamsCard({ contact, onSaved }) {
       return setError('מספר תלמידים צריך להיות מספר שלם')
     }
     const nextTeams = rows.map(r => ({
+      id: r.id || newTeamId(),
       grades: r.grades,
       students: r.students === '' ? null : Number(r.students),
       // A team in the primary school carries no school of its own — see lib/teams.js.

@@ -12,6 +12,9 @@
 
 export const MAX_TEAMS = 3
 
+/** A stable team id (visit answers are tied to it; list position changes when a team is deleted). */
+export const newTeamId = () => Math.random().toString(36).slice(2, 10)
+
 // The grades a team can be marked with. A team can combine several (a mixed-age
 // class), so `grades` is an array — toggle buttons on the teacher page, no free text.
 export const GRADES = ["ז'", "ח'", "ט'"]

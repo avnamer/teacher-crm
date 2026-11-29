@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A per-team visit questionnaire that shows what was not asked yet, plus a six-axis (0–10) radar chart per school, comparable over time and between schools.
+**Goal:** A per-team visit questionnaire that shows what was not asked yet, plus a seven-axis (0–10) radar chart per school, comparable over time and between schools.
 
 **Architecture:** All schedule, scoring and form logic lives in pure modules under `frontend/src/lib/` and is tested with `node --test`. One new Supabase table (`school_visits`) stores raw answers; scores are never stored, they are computed "as of date D". Thin React pages and components render the results.
 
@@ -29,7 +29,7 @@
 |---|---|---|
 | `frontend/src/lib/programSchedule.js` | create | dates, holidays, stage/unit targets |
 | `frontend/src/lib/visitQuestions.js` | create | axes, questions, opening tasks, required teacher courses |
-| `frontend/src/lib/lmsTeacher.js` | create | `matchTeacher` moved out of `teamProgress.js` so it is testable |
+| `frontend/src/lib/lmsTeacher.js` | create | `matchTeacher` and `crmStudentsPerTeam`, moved out of `teamProgress.js` so they are testable |
 | `frontend/src/lib/schoolScores.js` | create | all score math |
 | `frontend/src/lib/visitForm.js` | create | form state, completeness, form → records |
 | `frontend/src/lib/visits.js` | create | Supabase reads/writes |
@@ -233,12 +233,15 @@ export function unitDueDates(challenge, positions) {
 
 export const AXES = [
   { key: 'schedule', label: 'עמידה בלו"ז התוכנית', short: 'לו"ז' },
-  { key: 'studentLms', label: 'שימוש תלמידים במערכת למידה', short: 'תלמידים במערכת' },
+  { key: 'studentPace', label: 'קצב תלמידים במערכת למידה', short: 'קצב במערכת' },
+  { key: 'studentScope', label: 'היקף שימוש תלמידים במערכת למידה', short: 'היקף במערכת' },
   { key: 'teacherLms', label: 'שימוש המורה במערכת למידה', short: 'מורה במערכת' },
   { key: 'creation', label: 'עשייה ויצירה של התלמידים', short: 'עשייה ויצירה' },
   { key: 'atmosphere', label: 'אווירה בכיתה (ציון המורה)', short: 'אווירה' },
   { key: 'equipment', label: 'תשתית וציוד', short: 'תשתית וציוד' },
 ]
+
+export const PACE_STATUS = { ahead: '🟢 מקדימה', on_time: '🔵 בזמנים', late: '🔴 מאחרת' }
 
 export const SCALE_HINT = '0 = בכלל לא · 5 = חלק מהתלמידים או חלק מהזמן · 10 = כמעט כולם כמעט תמיד'
 
@@ -286,10 +289,10 @@ export const OPENING_TASKS = [
 export const TEACHER_REQUIRED_COURSES = ['מערכי שיעור למורה', 'נעים להכיר: Tech School תלת מימד']
 ```
 
-- [ ] **Step 2: Create `lmsTeacher.js`** (the code is moved verbatim from `teamProgress.js`)
+- [ ] **Step 2: Create `lmsTeacher.js`** (both functions are moved verbatim from `teamProgress.js`)
 
 ```js
-// Matching the LMS's teacher name (first name, sometimes also last) to a CRM teacher. Pure.
+// Matching the LMS's teams to the CRM: teacher by name, students per team. Pure.
 
 export const plain = s => String(s || '').replace(/['’‘׳`"״”“]/g, '').trim()
 
@@ -303,19 +306,33 @@ export function matchTeacher(name, teachers) {
   const any = teachers.filter(t => parts(t).includes(wanted))
   return any.length === 1 ? any[0] : null
 }
+
+/**
+ * CRM students for each of a teacher's LMS teams (ascending team numbers). The CRM doesn't number its teams, so
+ * when both sides have the same number of teams they are paired by order; one LMS team gets all of the teacher's
+ * students. null = no reliable CRM number.
+ */
+export function crmStudentsPerTeam(crmCounts, lmsTeamCount) {
+  if (lmsTeamCount === 1) {
+    const sum = crmCounts.reduce((a, b) => a + b, 0)
+    return [sum > 0 ? sum : null]
+  }
+  if (crmCounts.length === lmsTeamCount) return crmCounts.map(n => (n > 0 ? n : null))
+  return Array(lmsTeamCount).fill(null)
+}
 ```
 
-- [ ] **Step 3: In `teamProgress.js`** delete the local `plain` constant and the whole `matchTeacher` function (with its doc comment), and add under the existing imports:
+- [ ] **Step 3: In `teamProgress.js`** delete the local `plain` constant and the `matchTeacher` and `crmStudentsPerTeam` functions (with their doc comments), and add under the existing imports:
 
 ```js
-import { plain, matchTeacher } from './lmsTeacher.js'
+import { plain, matchTeacher, crmStudentsPerTeam } from './lmsTeacher.js'
 
-export { matchTeacher }
+export { matchTeacher, crmStudentsPerTeam }
 ```
 
 - [ ] **Step 4: Check** — `npm run build` in `frontend/` succeeds.
 
-- [ ] **Step 5: Commit** the three files — `feat: visit question definitions; move matchTeacher to a pure module`
+- [ ] **Step 5: Commit** the three files — `feat: visit question definitions; move LMS team matching to a pure module`
 
 ---
 
@@ -332,7 +349,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveSchedule } from '../src/lib/programSchedule.js'
 import {
-  scheduleScore, weightedAverage, teacherUnits, studentLmsScore, teacherLmsScore, schoolScores,
+  scheduleScore, weightedAverage, teacherUnits, studentTeamScores, teacherLmsScore, schoolScores,
   previousVisitDate, averageScores, isStale,
 } from '../src/lib/schoolScores.js'
 
@@ -391,11 +408,12 @@ test('school score weights teams by students; separate team records', () => {
     rec({ team_id: 't1', answers: { atmosphere: 2 } }),
     rec({ team_id: 't2', answers: { atmosphere: 10, creation_models: 6 } }),
   ]
-  const s = schoolScores({ school: SCHOOL, teachers: [dana], visits, schoolRows: [], teamRows: [], schedule, date: '2026-11-29' })
+  const s = schoolScores({ school: SCHOOL, teachers: [dana], visits, teamRows: [], schedule, date: '2026-11-29' })
   assert.equal(s.atmosphere.value, 8)
   assert.equal(s.creation.value, 6)
   assert.equal(s.equipment.value, null)
-  assert.equal(s.studentLms.value, null)
+  assert.equal(s.studentPace.value, null)
+  assert.equal(s.studentScope.value, null)
 })
 
 test('a combined record applies to all teams, and older data fills axes the newer one lacks', () => {
@@ -404,7 +422,7 @@ test('a combined record applies to all teams, and older data fills axes the newe
     rec({ answers: { atmosphere: 9 } }),
     rec({ contact_id: null, answers: { equipment_care: 'yes', equipment_internet: 'partial' } }),
   ]
-  const s = schoolScores({ school: SCHOOL, teachers: [dana], visits, schoolRows: [], teamRows: [], schedule, date: '2026-11-29' })
+  const s = schoolScores({ school: SCHOOL, teachers: [dana], visits, teamRows: [], schedule, date: '2026-11-29' })
   assert.equal(s.atmosphere.value, 9)
   assert.deepEqual(s.creation, { value: 4, date: '2026-11-01' })
   assert.equal(s.equipment.value, 7.5)
@@ -415,12 +433,33 @@ const lmsRow = (role, challenge, unit, position, entered, extra = {}) =>
   ({ school: SCHOOL, role, challenge, unit, position, entered, as_of: '2026-11-25T15:59:00+00:00', ...extra })
 const CH1 = 'אתגר 01 | הטוטם שלנו | מבוא'
 
-test('student LMS: only due units, against CRM headcount', () => {
-  const rows = [lmsRow('students', CH1, CH1, 0, 40)]
-  for (let p = 1; p <= 6; p++) rows.push(lmsRow('students', CH1, `יחידה ${p}`, p, p === 1 ? 20 : 40))
-  const r = studentLmsScore(rows, [dana], SCHOOL, resolveSchedule({ 1: { units: { 1: '2026-11-01', 2: '2026-11-10', 3: '2026-12-01', 4: '2026-12-02', 5: '2026-12-03', 6: '2026-12-20' } } }), '2026-11-29')
-  assert.deepEqual(r, { value: 7.5, date: '2026-11-25' })
-  assert.equal(studentLmsScore(rows, [dana], SCHOOL, schedule, '2026-11-20').value, null)
+// At the 25.11 snapshot only units 1 and 2 are due.
+const unitDates = resolveSchedule({ 1: { units: { 1: '2026-11-01', 2: '2026-11-10', 3: '2026-12-01', 4: '2026-12-02', 5: '2026-12-03', 6: '2026-12-20' } } })
+const studentRows = (team, entered) => entered.map((n, i) =>
+  lmsRow('students', CH1, `יחידה ${i + 1}`, i + 1, n, { team, teacher_name: 'דנה', registered: 99 }))
+
+test('student teams: pace needs 30% in a unit, scope is full at 80%', () => {
+  const rows = [...studentRows(1, [8, 2, 0, 0, 0, 0]), ...studentRows(2, [12, 12, 9, 0, 0, 0])]
+  const r = studentTeamScores(rows, [dana], SCHOOL, unitDates, '2026-11-29')
+  assert.equal(r.date, '2026-11-25')
+  assert.deepEqual(r.teams.map(t => [t.number, t.students, t.pace, t.scope, t.status, t.unitsBehind]), [
+    [1, 10, 6, 6.3, 'late', 1], // unit 2 (due 10.11) only 20%: two full weeks late
+    [2, 30, 10, 5, 'ahead', 0], // exactly 30% in unit 3, which is not due yet
+  ])
+  const s = schoolScores({ school: SCHOOL, teachers: [dana], visits: [], teamRows: rows, schedule: unitDates, date: '2026-11-29' })
+  assert.equal(s.studentPace.value, 9)
+  assert.equal(s.studentScope.value, 5.3)
+})
+
+test('student teams: a skipped unit lowers scope, not pace; LMS count when the CRM has none', () => {
+  const noTeams = { id: 'd', name: 'דנה כהן', school: SCHOOL }
+  const rows = studentRows(1, [0, 40, 0, 0, 0, 0]).map(r => ({ ...r, registered: 50 }))
+  const [team] = studentTeamScores(rows, [noTeams], SCHOOL, unitDates, '2026-11-29').teams
+  assert.deepEqual([team.students, team.pace, team.scope, team.status], [50, 10, 5, 'on_time'])
+})
+
+test('student teams: nothing before the first unit target', () => {
+  assert.deepEqual(studentTeamScores(studentRows(1, [8]), [dana], SCHOOL, schedule, '2026-10-26').teams, [])
 })
 
 test('teacher LMS: due challenge units plus required courses', () => {
@@ -456,13 +495,15 @@ test('averages skip missing values; stale after 42 days', () => {
 // snapshots; nothing is stored. A score is { value: 0..10 | null, date: 'YYYY-MM-DD' | null };
 // null means "no data" and is never shown as 0.
 import { teamsInSchool, studentCount, formatTeam } from './teams.js'
-import { matchTeacher } from './lmsTeacher.js'
+import { matchTeacher, crmStudentsPerTeam, plain } from './lmsTeacher.js'
 import {
   STAGES, addDays, israelDate, studyDaysBetween, currentChallenge, dueStageChallenge, unitDueDates,
 } from './programSchedule.js'
 import { AXES, CREATION_QUESTIONS, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS, TEACHER_REQUIRED_COURSES } from './visitQuestions.js'
 
 export const STALE_DAYS = 42
+export const PACE_RATIO = 0.3 // a team reached a unit when this share of its students entered it
+export const SCOPE_RATIO = 0.8 // a unit gets the full scope score at this share
 const NONE = { value: null, date: null }
 
 export const round1 = n => (n === null ? null : Math.round(n * 10) / 10)
@@ -570,29 +611,74 @@ function dueUnits(schedule, rows, date) {
   return null
 }
 
-/** `rows` = school_challenge_progress rows of this school (any snapshots). */
-export function studentLmsScore(rows, teachers, school, schedule, date) {
-  const snapshot = latestSnapshot(rows.filter(r => r.role === 'students'), date)
-  const students = teachers.reduce((n, t) => n + teamsInSchool(t, school).reduce((m, team) => m + studentCount(team), 0), 0)
-  const due = dueUnits(schedule, snapshot.rows, date)
-  if (!due || !students) return NONE
-  const unitRows = challengeUnitRows(snapshot.rows, due.number)
-  const shares = due.positions.map(p => {
-    const entered = unitRows.filter(r => r.position === p).reduce((n, r) => n + r.entered, 0)
-    return Math.min(1, entered / students)
+/** The LMS teams of a snapshot with their teacher and student count (CRM first, else LMS "registered"). */
+function lmsTeams(rows, teachers, school) {
+  const teams = [...new Set(rows.map(r => r.team))].sort((a, b) => a - b).map(number => {
+    const own = rows.filter(r => r.team === number)
+    const teacherName = own.find(r => r.teacher_name)?.teacher_name || ''
+    const teacher = matchTeacher(teacherName, teachers)
+    return {
+      number, rows: own, teacher,
+      owner: teacher ? `id:${teacher.id}` : teacherName ? `name:${plain(teacherName)}` : `team:${number}`,
+      label: teacher?.name || teacherName || 'מורה לא ידוע',
+      registered: own.reduce((n, r) => Math.max(n, r.registered || 0), 0),
+    }
   })
-  return { value: round1(10 * mean(shares)), date: israelDate(snapshot.asOf) }
+  return teams.map(team => {
+    const siblings = teams.filter(t => t.owner === team.owner)
+    const crmCounts = team.teacher ? teamsInSchool(team.teacher, school).map(studentCount) : []
+    const crm = crmStudentsPerTeam(crmCounts, siblings.length)[siblings.indexOf(team)]
+    return { ...team, students: crm ?? team.registered }
+  })
+}
+
+/**
+ * Pace and scope of every LMS team of one school: { date, teams: [{ number, teacherId, label, students,
+ * pace, scope, status: 'ahead'|'on_time'|'late', unitsBehind }] }. `rows` = the school's school_team_progress
+ * rows (any snapshots). Targets are measured on the snapshot's day, so an old sync doesn't make a team late.
+ */
+export function studentTeamScores(rows, teachers, school, schedule, date) {
+  const empty = { date: null, teams: [] }
+  const snapshot = latestSnapshot(rows.filter(r => r.role === 'students'), date)
+  if (!snapshot.asOf) return empty
+  const day = israelDate(snapshot.asOf)
+  const due = dueUnits(schedule, snapshot.rows, day)
+  if (!due) return empty
+  const challenge = schedule.find(c => c.number === due.number)
+  const targets = unitDueDates(challenge, sortedPositions(challengeUnitRows(snapshot.rows, due.number)))
+
+  const teams = lmsTeams(snapshot.rows, teachers, school).filter(t => t.students > 0).map(team => {
+    const shares = {}
+    for (const r of challengeUnitRows(team.rows, due.number)) shares[r.position] = Math.min(1, r.entered / team.students)
+    // The furthest unit reached decides the pace; a skipped earlier unit only lowers the scope.
+    const reached = Math.max(0, ...Object.keys(shares).map(Number).filter(p => shares[p] >= PACE_RATIO))
+    const behind = due.positions.filter(p => p > reached)
+    const weeks = behind.length ? Math.floor(studyDaysBetween(targets[behind[0]], day) / 7) : 0
+    return {
+      number: team.number,
+      teacherId: team.teacher?.id || null,
+      label: team.label,
+      students: team.students,
+      pace: Math.max(0, 10 - 2 * weeks),
+      scope: round1(10 * mean(due.positions.map(p => Math.min(1, (shares[p] || 0) / SCOPE_RATIO)))),
+      status: behind.length ? 'late' : reached > 0 && targets[reached] >= day ? 'ahead' : 'on_time',
+      unitsBehind: behind.length,
+    }
+  })
+  return teams.length ? { date: day, teams } : empty
 }
 
 /** `rows` = school_team_progress rows of this school (any snapshots). */
 export function teacherLmsScore(teacher, rows, teachers, schedule, date) {
   const snapshot = latestSnapshot(rows.filter(r => r.role === 'teachers'), date)
+  if (!snapshot.asOf) return NONE
+  const day = israelDate(snapshot.asOf)
   const myTeams = new Set(snapshot.rows.filter(r => matchTeacher(r.teacher_name, teachers)?.id === teacher.id).map(r => r.team))
   if (!myTeams.size) return NONE
 
   const key = r => `${r.challenge}|${r.unit}`
   const required = new Set()
-  const due = dueUnits(schedule, snapshot.rows, date)
+  const due = dueUnits(schedule, snapshot.rows, day)
   if (due) for (const r of challengeUnitRows(snapshot.rows, due.number)) if (due.positions.includes(r.position)) required.add(key(r))
   for (const course of TEACHER_REQUIRED_COURSES) {
     const all = snapshot.rows.filter(r => r.challenge === course)
@@ -603,11 +689,11 @@ export function teacherLmsScore(teacher, rows, teachers, schedule, date) {
 
   const opened = new Set(snapshot.rows.filter(r => myTeams.has(r.team) && r.entered > 0).map(key))
   const count = [...required].filter(k => opened.has(k)).length
-  return { value: round1((10 * count) / required.size), date: israelDate(snapshot.asOf) }
+  return { value: round1((10 * count) / required.size), date: day }
 }
 
 /** `teachers` = the school's teachers; visits/rows may include other schools. */
-export function schoolScores({ school, teachers, visits, schoolRows, teamRows, schedule, date }) {
+export function schoolScores({ school, teachers, visits, teamRows, schedule, date }) {
   const own = visits.filter(v => v.school === school)
   const units = teachers.flatMap(t => teacherUnits(t, school))
   const myTeamRows = teamRows.filter(r => r.school === school)
@@ -620,9 +706,16 @@ export function schoolScores({ school, teachers, visits, schoolRows, teamRows, s
     teacherItems.push({ value: score.value, weight, date: score.date })
   }
 
+  const students = studentTeamScores(myTeamRows, teachers, school, schedule, date)
+  const studentAxis = key => ({
+    value: round1(weightedAverage(students.teams.map(t => ({ value: t[key], weight: t.students })))),
+    date: students.date,
+  })
+
   return {
     schedule: visitAxis(own, units, date, r => scheduleScore(schedule, r.stages, r.visit_date)),
-    studentLms: studentLmsScore(schoolRows.filter(r => r.school === school), teachers, school, schedule, date),
+    studentPace: studentAxis('pace'),
+    studentScope: studentAxis('scope'),
     teacherLms: { value: round1(weightedAverage(teacherItems)), date: oldest(teacherItems.map(i => i.date)) },
     creation: visitAxis(own, units, date, creationValue),
     atmosphere: visitAxis(own, units, date, atmosphereValue),
@@ -1030,10 +1123,8 @@ export const loadTeamRows = () => optional(fetchAll(() => supabase.from('school_
 
 /** Everything schoolScores() needs except the teachers. */
 export async function loadScoreData() {
-  const [visits, schoolRows, teamRows, overrides] = await Promise.all([
-    loadVisits(), loadSchoolRows(), loadTeamRows(), loadScheduleOverrides(),
-  ])
-  return { visits, schoolRows, teamRows, schedule: resolveSchedule(overrides) }
+  const [visits, teamRows, overrides] = await Promise.all([loadVisits(), loadTeamRows(), loadScheduleOverrides()])
+  return { visits, teamRows, schedule: resolveSchedule(overrides) }
 }
 
 /** Gives ids to a multi-team teacher's teams that have none. Returns the up-to-date contact. */
@@ -1101,13 +1192,13 @@ import { schoolTeachers } from '../lib/schools.js'
 import { STAGES, shownChallenges, resolveSchedule, israelDate } from '../lib/programSchedule.js'
 import {
   CREATION_QUESTIONS, ATMOSPHERE_QUESTION, SCALE_HINT, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS,
-  STAGE_STATUSES, OPENING_TASKS,
+  STAGE_STATUSES, OPENING_TASKS, PACE_STATUS,
 } from '../lib/visitQuestions.js'
-import { teacherUnits, newestFirst } from '../lib/schoolScores.js'
+import { teacherUnits, newestFirst, studentTeamScores } from '../lib/schoolScores.js'
 import {
   ALL, isMulti, initialModel, setDiffer, closedStages, previousAnswers, formUnits, completeness, toRecords,
 } from '../lib/visitForm.js'
-import { loadVisits, loadScheduleOverrides, ensureTeamIds, saveVisit } from '../lib/visits.js'
+import { loadVisits, loadScheduleOverrides, loadTeamRows, ensureTeamIds, saveVisit } from '../lib/visits.js'
 
 // The visit questionnaire ("שבלונת ביקור") of one school on one date. Nothing is pre-selected, so it is
 // clear what was asked this time; the previous answer is shown next to each question.
@@ -1145,16 +1236,18 @@ export default function SchoolVisit() {
 }
 
 async function loadForm(school, date) {
-  const [contactsRes, visits, overrides] = await Promise.all([
-    supabase.from('contacts').select('*').order('name'), loadVisits(school), loadScheduleOverrides(),
+  const [contactsRes, visits, overrides, teamRows] = await Promise.all([
+    supabase.from('contacts').select('*').order('name'), loadVisits(school), loadScheduleOverrides(), loadTeamRows(),
   ])
   if (contactsRes.error) throw contactsRes.error
   const contacts = []
   for (const c of schoolTeachers(contactsRes.data, school)) contacts.push(await ensureTeamIds(c, school))
   const teachers = contacts.map(c => ({ id: c.id, name: c.name, contact: c, units: teacherUnits(c, school) }))
+  const schedule = resolveSchedule(overrides)
   return {
     teachers,
-    schedule: resolveSchedule(overrides),
+    schedule,
+    lms: studentTeamScores(teamRows.filter(r => r.school === school), contacts, school, schedule, date),
     prior: visits.filter(v => v.visit_date < date),
     day: visits.filter(v => v.visit_date === date),
   }
@@ -1306,6 +1399,7 @@ function TeacherSection({ teacher, state, data, date, onChange }) {
 
   return (
     <Section title={`👩‍🏫 ${teacher.name}`}>
+      <PaceList teams={data.lms.teams.filter(t => t.teacherId === teacher.id)} date={data.lms.date} />
       {multi && (
         <Question id={`q-${teacher.id}-differ`} text="יש הבדלים מהותיים בין הנבחרות?" previous={previousDiffer(prior)}>
           <Choices options={[{ value: false, label: 'לא, שאלון אחד' }, { value: true, label: 'כן, לכל נבחרת' }]}
@@ -1332,6 +1426,22 @@ function TeacherSection({ teacher, state, data, date, onChange }) {
         </div>
       )}
     </Section>
+  )
+}
+
+// What the LMS says about this teacher's teams, to discuss during the visit. LMS team numbers are not CRM teams.
+function PaceList({ teams, date }) {
+  if (!teams.length) return null
+  return (
+    <ul className="text-sm bg-blue-50 border border-blue-100 rounded-lg p-2 space-y-1">
+      <li className="text-xs text-gray-500">מערכת הלמידה, נכון ל-{shortDate(date)}</li>
+      {teams.map(t => (
+        <li key={t.number} className="text-gray-700">
+          נבחרת {t.number} במערכת: {PACE_STATUS[t.status]}
+          {t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`} · קצב {t.pace} · היקף {t.scope}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -1501,7 +1611,7 @@ Read `dateInputValue` (top of the file) first and confirm it returns `YYYY-MM-DD
 ```jsx
 import { AXES } from '../lib/visitQuestions.js'
 
-// Six-axis radar, 0..10. series: [{ label, scores: { axisKey: { value } }, color, dash }] — each series also
+// Seven-axis radar, 0..10. series: [{ label, scores: { axisKey: { value } }, color, dash }] — each series also
 // differs by line style, not only color. An axis with no data gets no point (never drawn as 0): the outline
 // is broken there and the shape is not filled.
 
@@ -1573,9 +1683,9 @@ export default function RadarChart({ series }) {
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import RadarChart, { SERIES_STYLES } from './RadarChart.jsx'
-import { AXES } from '../lib/visitQuestions.js'
+import { AXES, PACE_STATUS } from '../lib/visitQuestions.js'
 import { israelDate } from '../lib/programSchedule.js'
-import { schoolScores, previousVisitDate, averageScores, isStale } from '../lib/schoolScores.js'
+import { schoolScores, studentTeamScores, previousVisitDate, averageScores, isStale } from '../lib/schoolScores.js'
 import { loadScoreData } from '../lib/visits.js'
 import { schoolTeachers } from '../lib/schools.js'
 import { allSchools } from '../lib/teams.js'
@@ -1612,6 +1722,7 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
     return {
       now: schoolScores({ ...input, date: today }),
       before: previousDate ? schoolScores({ ...input, date: previousDate }) : null,
+      lms: studentTeamScores(data.teamRows.filter(r => r.school === school), teachers, school, data.schedule, today),
       average: averageScores(mySchoolScores(data, contacts, today).map(s => s.scores)),
       days: [...new Set(data.visits.filter(v => v.school === school).map(v => v.visit_date))].sort().reverse(),
     }
@@ -1667,6 +1778,20 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
               </tbody>
             </table>
           </div>
+          {view.lms.teams.length > 0 && (
+            <div>
+              <h3 className="text-sm font-semibold text-gray-700 mb-1">נבחרות במערכת הלמידה · נכון ל-{formatDay(view.lms.date)}</h3>
+              <ul className="text-sm divide-y divide-gray-100">
+                {view.lms.teams.map(t => (
+                  <li key={t.number} className="py-1 flex flex-wrap gap-x-3 text-gray-700">
+                    <span className="font-medium">נבחרת {t.number} · {t.label}</span>
+                    <span>{PACE_STATUS[t.status]}{t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`}</span>
+                    <span className="text-gray-500">קצב {t.pace} · היקף {t.scope} · {t.students} תלמידים</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {view.days.length > 0 && (
             <p className="text-sm text-gray-600">
               ביקורים (לחיצה לעריכה):{' '}
@@ -1933,7 +2058,7 @@ const { program_schedule: _ownedByEditor, ...rest } = settings
 - [ ] **Step 2: Run locally** with the `run-teacher-crm` skill, from the worktree. `frontend/.env.local` and `backend/.env` are gitignored: copy them from the main checkout, and run `npm install` in both folders. If port 5173 is taken, report which process holds it; do not kill it.
 
 - [ ] **Step 3: Manual checks.** The local app writes to the **real** database, so test with a visit date of `2026-10-26` on one school and delete those rows afterwards from the Supabase table editor (ask the user before deleting).
-  1. School page shows the card; the LMS axes have values without any visit; the rest say "אין נתון".
+  1. School page shows the card; the LMS axes have values without any visit (pace, scope, teacher LMS); the rest say "אין נתון".
   2. Questionnaire at phone width (375px): no horizontal scroll, the 0–10 buttons are tappable.
   3. Multi-team teacher: the "differences" question appears; yes → one form per team; no → confirm dialog.
   4. Counter and "what's missing" update; tapping a missing item scrolls to it.
@@ -1943,7 +2068,7 @@ const { program_schedule: _ownedByEditor, ...rest } = settings
   8. Settings "שמור הגדרות" after editing a date does not revert the date.
   9. Teacher page: edit teams and save; ids are preserved (previous answers still show per team).
 
-- [ ] **Step 4: Compare one school's "teacher LMS" and "student LMS" scores by hand** against the progress banner for that school, and report the numbers to the user.
+- [ ] **Step 4: Check one school's teacher-LMS score and each team's pace and scope by hand** against the progress banner's "לפי נבחרת" view for that school, and report the numbers to the user.
 
 - [ ] **Step 5: Update docs.** In `docs/ARCHITECTURE.md` add: routes `/schools/visit` and `/compare`; a `school_visits` table row (owner full access; raw answers only, scores computed in `lib/schoolScores.js`; `team_id` null = all of the teacher's teams, `contact_id` null = school-level equipment row); `settings.program_schedule`; the team `id` inside `custom_fields.teams`; the new shared modules; and `node --test test/`. Add one row to the feature log in `docs/README.md`.
 

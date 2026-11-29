@@ -39,6 +39,11 @@ export function israelDate(value = Date.now()) {
   return new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })
 }
 
+/** A full date within the program's years. A date input reports a half-typed year ("0202") as a real date. */
+export function isPlausibleDate(iso) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso || '') && iso >= '2026-01-01' && iso <= '2028-12-31'
+}
+
 export function isHoliday(iso) {
   return HOLIDAYS.some(([from, to]) => iso >= from && iso <= to)
 }

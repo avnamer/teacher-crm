@@ -57,11 +57,11 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-gray-500 border-b">
-                  <th className="text-right font-normal py-1">פינה</th>
-                  <th className="font-normal">עכשיו</th>
-                  <th className="font-normal">קודם</th>
-                  <th className="font-normal">ממוצע</th>
-                  <th className="text-right font-normal">נכון ל</th>
+                  <th className="text-right font-normal py-1 px-2">פינה</th>
+                  <th className="font-normal px-2">עכשיו</th>
+                  <th className="font-normal px-2">קודם</th>
+                  <th className="font-normal px-2">ממוצע</th>
+                  <th className="text-right font-normal px-2">נכון ל</th>
                 </tr>
               </thead>
               <tbody>
@@ -69,11 +69,11 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
                   const score = view.now[a.key]
                   return (
                     <tr key={a.key} className="border-b border-gray-100">
-                      <td className="py-1.5 text-gray-800">{a.label}</td>
-                      <td className="text-center font-semibold">{score.value ?? <span className="font-normal text-gray-400">אין נתון</span>}</td>
-                      <td className="text-center text-gray-500">{view.before?.[a.key].value ?? '—'}</td>
-                      <td className="text-center text-gray-500">{view.average[a.key].value ?? '—'}</td>
-                      <td className="text-gray-500 whitespace-nowrap">
+                      <td className="py-1.5 px-2 text-gray-800">{a.label}</td>
+                      <td className="px-2 text-center font-semibold">{score.value ?? <span className="font-normal text-gray-400">אין נתון</span>}</td>
+                      <td className="px-2 text-center text-gray-500">{view.before?.[a.key].value ?? '—'}</td>
+                      <td className="px-2 text-center text-gray-500">{view.average[a.key].value ?? '—'}</td>
+                      <td className="px-2 text-gray-500 whitespace-nowrap">
                         {formatDay(score.date)}
                         {isStale(score.date, today) && <span className="mr-1 text-xs px-1.5 rounded bg-amber-100 text-amber-800">ישן</span>}
                       </td>

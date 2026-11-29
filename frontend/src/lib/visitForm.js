@@ -6,6 +6,8 @@
 import { STAGES, dueStageChallenge } from './programSchedule.js'
 import { SCALE_QUESTIONS, EQUIPMENT_QUESTIONS } from './visitQuestions.js'
 import { appliesTo, newestFirst } from './schoolScores.js'
+import { isMyTeacher, isAdminRow } from './teachers.js'
+import { teacherSchools } from './teams.js'
 
 export const ALL = 'all'
 export const emptyForm = () => ({ answers: {}, stages: {}, note: '' })
@@ -218,4 +220,28 @@ export function idsToDelete(dayRows, savedIds, teachers, baseline) {
 export function dayAfterSave(before, written, deletedIds) {
   const gone = new Set([...written.map(r => r.id), ...deletedIds])
   return [...written, ...before.filter(r => !gone.has(r.id))]
+}
+
+/**
+ * Who the questionnaire covers. `matching` = the same teachers the score card and the comparison use (my teachers
+ * of the school, or every contact of the school when none is mine); the LMS teams are matched against them.
+ * `included` = those, plus anyone who already has a record on the visit date, so it can be seen and edited.
+ */
+export function visitContacts(contacts, school, dayRecords) {
+  const people = contacts.filter(c => !isAdminRow(c)).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he'))
+  const linked = people.filter(c => teacherSchools(c).includes(school))
+  const mine = linked.filter(isMyTeacher)
+  const matching = mine.length ? mine : linked
+  const recorded = new Set(dayRecords.map(r => r.contact_id))
+  return { included: people.filter(c => matching.includes(c) || recorded.has(c.id)), matching }
+}
+
+/** The teachers and teams a form was made for: the shape of its forms depends on them. */
+export const teamsSignature = teachers =>
+  JSON.stringify(teachers.map(t => [t.id, t.units.map(u => u.teamId).sort()]).sort())
+
+/** 'none' = nothing stored; 'usable' = can be restored; 'ignored' = made for other teachers or teams. */
+export function draftStatus(draft, teachers) {
+  if (!draft) return 'none'
+  return draft.signature === teamsSignature(teachers) && Array.isArray(draft.baseline) ? 'usable' : 'ignored'
 }

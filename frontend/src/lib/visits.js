@@ -65,8 +65,12 @@ async function optional(promise) {
 export const loadSchoolRows = () => optional(fetchAll(() => supabase.from('school_challenge_progress').select('*')
   .order('as_of', { ascending: false }).order('school').order('role').order('challenge').order('unit')))
 
-export const loadTeamRows = () => optional(fetchAll(() => supabase.from('school_team_progress').select('*')
-  .order('as_of', { ascending: false }).order('school').order('team').order('role').order('challenge').order('unit')))
+/** LMS rows per team; all schools, or only `school`. */
+export const loadTeamRows = school => optional(fetchAll(() => {
+  const query = supabase.from('school_team_progress').select('*')
+    .order('as_of', { ascending: false }).order('school').order('team').order('role').order('challenge').order('unit')
+  return school ? query.eq('school', school) : query
+}))
 
 /** Everything schoolScores() needs except the teachers. */
 export async function loadScoreData() {

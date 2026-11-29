@@ -66,7 +66,7 @@ export default function Compare() {
           <thead>
             <tr className="text-gray-600 border-b">
               <th className="p-2" />
-              <th className="text-right p-2"><button onClick={() => sortBy('school')}>בית ספר{arrow('school')}</button></th>
+              <th className="sticky right-0 z-10 bg-white text-right p-2"><button onClick={() => sortBy('school')}>בית ספר{arrow('school')}</button></th>
               {AXES.map(a => <th key={a.key} className="p-2"><button onClick={() => sortBy(a.key)} title={a.label}>{a.short}{arrow(a.key)}</button></th>)}
             </tr>
           </thead>
@@ -78,8 +78,11 @@ export default function Compare() {
                     checked={selected.includes(r.school)} disabled={!selected.includes(r.school) && selected.length >= MAX_SELECTED}
                     onChange={() => toggle(r.school)} />
                 </td>
-                <td className="p-2 whitespace-nowrap">
-                  <Link to={`/schools?school=${encodeURIComponent(r.school)}`} className="text-blue-700 hover:underline">{r.school}</Link>
+                {/* Stays in view while the scores scroll sideways. */}
+                <td className="sticky right-0 z-10 bg-white p-2">
+                  <div className="min-w-24 max-w-40 break-words">
+                    <Link to={`/schools?school=${encodeURIComponent(r.school)}`} className="text-blue-700 hover:underline">{r.school}</Link>
+                  </div>
                 </td>
                 {AXES.map(a => {
                   const score = r.scores[a.key]

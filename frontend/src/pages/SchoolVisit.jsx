@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase.js'
 import { isTaskDone } from '../lib/teachers.js'
-import { schoolTeachers } from '../lib/schools.js'
-import { STAGES, shownChallenges, resolveSchedule, israelDate } from '../lib/programSchedule.js'
+import { STAGES, shownChallenges, resolveSchedule, israelDate, isPlausibleDate } from '../lib/programSchedule.js'
 import {
   CREATION_QUESTIONS, ATMOSPHERE_QUESTION, SCALE_HINT, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS,
   STAGE_STATUSES, OPENING_TASKS, PACE_STATUS,
@@ -11,7 +10,7 @@ import {
 import { teacherUnits, newestFirst, studentTeamScores } from '../lib/schoolScores.js'
 import {
   ALL, isMulti, initialModel, setDiffer, closedStages, previousAnswers, formUnits, completeness, toRecords,
-  baselineOf, dayChanged,
+  baselineOf, dayChanged, visitContacts, teamsSignature, draftStatus,
 } from '../lib/visitForm.js'
 import { loadVisits, loadScheduleOverrides, loadTeamRows, ensureTeamIds, saveVisit } from '../lib/visits.js'
 
@@ -28,9 +27,8 @@ const writeDraft = (school, date, draft) => {
     else localStorage.removeItem(draftKey(school, date))
   } catch { /* private mode */ }
 }
-// The teachers and teams a draft was made for. The shape of its forms depends on them.
-const teamsSignature = teachers => JSON.stringify(teachers.map(t => [t.id, t.units.map(u => u.teamId).sort()]).sort())
 const shortDate = iso => `${Number(iso.slice(8))}.${Number(iso.slice(5, 7))}`
+const fullDate = iso => `${shortDate(iso)}.${iso.slice(0, 4)}`
 
 export default function SchoolVisit() {
   const [params, setParams] = useSearchParams()
@@ -43,6 +41,20 @@ export default function SchoolVisit() {
   useEffect(() => {
     if (!urlDate) setParams({ school, date }, { replace: true })
   }, [urlDate, school, date, setParams])
+  // What is in the date input while it is being typed (not applied until it is a plausible date).
+  const [typed, setTyped] = useState(null)
+  // A date that was left with unsaved answers.
+  const [leftDraft, setLeftDraft] = useState(null)
+
+  function pickDate(next) {
+    if (!isPlausibleDate(next)) return setTyped(next)
+    setTyped(null)
+    if (next === date) return
+    if (next === leftDraft) setLeftDraft(null)
+    else if (readDraft(school, date)) setLeftDraft(date)
+    setParams({ school, date: next }, { replace: true })
+  }
+
   return (
     <div className="max-w-2xl mx-auto space-y-4">
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-2">
@@ -50,9 +62,17 @@ export default function SchoolVisit() {
         <h1 className="text-2xl font-bold text-gray-800">📝 שבלונת ביקור · {school}</h1>
         <label className="flex items-center gap-2 text-sm text-gray-600">
           תאריך הביקור
-          <input type="date" value={date} onChange={e => e.target.value && setParams({ school, date: e.target.value })}
+          <input type="date" value={typed ?? date} min="2026-01-01" max="2028-12-31"
+            onChange={e => pickDate(e.target.value)} onBlur={() => setTyped(null)}
             className="px-2 py-1 border rounded-lg" />
         </label>
+        {leftDraft && leftDraft !== date && (
+          <p role="status" className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-800">
+            ⚠️ התשובות שמילאת בתאריך {fullDate(leftDraft)} לא נשמרו בביקור. הן לא עברו לתאריך החדש, אלא נשארו כטיוטה
+            תחת {fullDate(leftDraft)}.{' '}
+            <button type="button" className="underline" onClick={() => pickDate(leftDraft)}>חזור לתאריך הזה</button>
+          </p>
+        )}
       </div>
       {school ? (
         <VisitForm key={`${school}|${date}|${version}`} school={school} date={date} onReload={() => setVersion(v => v + 1)} />
@@ -63,19 +83,22 @@ export default function SchoolVisit() {
 
 async function loadForm(school, date) {
   const [contactsRes, visits, overrides, teamRows] = await Promise.all([
-    supabase.from('contacts').select('*').order('name'), loadVisits(school), loadScheduleOverrides(), loadTeamRows(),
+    supabase.from('contacts').select('*').order('name'), loadVisits(school), loadScheduleOverrides(), loadTeamRows(school),
   ])
   if (contactsRes.error) throw contactsRes.error
+  const day = visits.filter(v => v.visit_date === date)
+  const { included, matching } = visitContacts(contactsRes.data, school, day)
+  const matchingIds = new Set(matching.map(c => c.id))
   const contacts = []
-  for (const c of schoolTeachers(contactsRes.data, school)) contacts.push(await ensureTeamIds(c, school))
+  for (const c of included) contacts.push(await ensureTeamIds(c, school))
   const teachers = contacts.map(c => ({ id: c.id, name: c.name, contact: c, units: teacherUnits(c, school) }))
   const schedule = resolveSchedule(overrides)
   return {
     teachers,
     schedule,
-    lms: studentTeamScores(teamRows.filter(r => r.school === school), contacts, school, schedule, date),
+    lms: studentTeamScores(teamRows, contacts.filter(c => matchingIds.has(c.id)), school, schedule, date),
     prior: visits.filter(v => v.visit_date < date),
-    day: visits.filter(v => v.visit_date === date),
+    day,
   }
 }
 
@@ -87,6 +110,8 @@ function VisitForm({ school, date, onReload }) {
   // True when the day was saved elsewhere since then: saving is blocked, so the newer records stay.
   const [conflict, setConflict] = useState(false)
   const [restored, setRestored] = useState(false)
+  // A stored draft that doesn't fit the form. It stays stored until the user edits or dismisses the notice.
+  const [ignoredDraft, setIgnoredDraft] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -98,8 +123,10 @@ function VisitForm({ school, date, onReload }) {
       if (cancelled) return
       const fresh = initialModel(loaded.teachers, loaded.day, loaded.prior)
       const draft = readDraft(school, date)
-      // A draft made for a different list of teachers or teams is ignored.
-      const usable = draft?.signature === teamsSignature(loaded.teachers) && Array.isArray(draft.baseline)
+      // A draft made for a different list of teachers or teams is not restored.
+      const status = draftStatus(draft, loaded.teachers)
+      const usable = status === 'usable'
+      setIgnoredDraft(status === 'ignored')
       setData(loaded)
       setModel(usable ? draft.model : fresh)
       setBaseline(usable ? draft.baseline : baselineOf(loaded.day))
@@ -119,7 +146,12 @@ function VisitForm({ school, date, onReload }) {
   function change(next) {
     setModel(next)
     setSaved(false)
+    setIgnoredDraft(false)
     keepDraft(next, baseline)
+  }
+  function dismissIgnoredDraft() {
+    writeDraft(school, date, null)
+    setIgnoredDraft(false)
   }
   // Loads the form again, so it shows what is saved now.
   function discardDraft() {
@@ -136,20 +168,20 @@ function VisitForm({ school, date, onReload }) {
       const rows = toRecords({ model, teachers: data.teachers, prior: data.prior, school, date })
       const day = await saveVisit({ school, date, rows, teachers: data.teachers, baseline })
       setBaseline(baselineOf(day))
-      writeDraft(school, date, null)
+      if (!ignoredDraft) writeDraft(school, date, null)
       setRestored(false)
       setSaved(true)
     } catch (err) {
       console.error('Error saving visit:', err)
       if (err.code === 'DAY_CHANGED') {
-        keepDraft(model, baseline)
+        if (!ignoredDraft) keepDraft(model, baseline)
         setConflict(true)
         return
       }
       // The answers were written but old rows remain: the next save starts from what is saved now.
       if (err.day) {
         setBaseline(baselineOf(err.day))
-        keepDraft(model, baselineOf(err.day))
+        if (!ignoredDraft) keepDraft(model, baselineOf(err.day))
       }
       setError('שגיאה בשמירה: ' + err.message + ' (התשובות נשארו בטופס)')
     } finally {
@@ -201,6 +233,14 @@ function VisitForm({ school, date, onReload }) {
 
       {/* Locked while saving: a successful save drops the draft, so an answer changed meanwhile would be lost. */}
       <fieldset disabled={saving} className="min-w-0 space-y-4">
+        {ignoredDraft && (
+          <p role="status" className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-800">
+            נמצאה טיוטה שלא נשמרה, אבל רשימת המורים או הנבחרות השתנתה מאז, ולכן היא לא שוחזרה. היא תימחק אם תערוך
+            את הטופס או תסגור את ההודעה.{' '}
+            <button type="button" className="underline" onClick={dismissIgnoredDraft}>סגור ומחק את הטיוטה הישנה</button>
+          </p>
+        )}
+
         {restored && !conflict && (
           <p className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-800">
             שוחזרה טיוטה שלא נשמרה.{' '}
@@ -429,7 +469,8 @@ function Choices({ options, value, onPick }) {
 
 function Scale({ value, onPick }) {
   return (
-    <div dir="ltr" className="grid grid-cols-11 gap-1">
+    // Two rows on a phone: eleven buttons in one row are too narrow to tap.
+    <div dir="ltr" className="grid grid-cols-6 sm:grid-cols-11 gap-1">
       {Array.from({ length: 11 }, (_, n) => (
         <button key={n} type="button" aria-pressed={value === n} onClick={() => onPick(value === n ? undefined : n)}
           className={choiceClass(value === n)}>

@@ -25,6 +25,19 @@ function dateInputValue(iso) {
   return new Date(iso).toISOString().split('T')[0]
 }
 
+// Opens the visit questionnaire of one school on the meeting's date.
+function VisitLink({ school, date, showSchool }) {
+  return (
+    <Link
+      to={`/schools/visit?school=${encodeURIComponent(school)}&date=${israelDate(date)}`}
+      onClick={e => e.stopPropagation()}
+      className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 hover:bg-blue-100"
+    >
+      📝 שבלונה{showSchool && ` · ${school}`}
+    </Link>
+  )
+}
+
 // 🟢 ≤1 month, 🟠 1–3 months, 🔴 >3 months or never met — a school-scale version of
 // the dashboard's per-teacher contactBucket(), with month-scale thresholds appropriate
 // for meetings rather than day-to-day contact.
@@ -671,7 +684,7 @@ export default function Meetings() {
                       onDelete={() => deleteMeetingGroup(g.rowIds)}
                     />
                   ) : (
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
                       <div>
                         <span className="font-medium text-gray-800">{g.contactNames.join(', ')}</span>
                         {g.atOffice ? (
@@ -681,7 +694,10 @@ export default function Meetings() {
                         )}
                         {g.atVideo && <span className="text-xs text-gray-500 mr-2">💻 וידאו</span>}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {!g.atOffice && g.schools.map(school => (
+                          <VisitLink key={school} school={school} date={g.date} showSchool={g.schools.length > 1} />
+                        ))}
                         <span className="text-sm text-purple-700">
                           {new Date(g.date).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
                         </span>
@@ -795,13 +811,7 @@ export default function Meetings() {
                                         </button>
                                       )}
                                       {schoolEntry.school !== 'ללא בית ספר' && (
-                                        <Link
-                                          to={`/schools/visit?school=${encodeURIComponent(schoolEntry.school)}&date=${israelDate(meetingGroup.date)}`}
-                                          onClick={e => e.stopPropagation()}
-                                          className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 hover:bg-blue-100"
-                                        >
-                                          📝 שבלונה
-                                        </Link>
+                                        <VisitLink school={schoolEntry.school} date={meetingGroup.date} />
                                       )}
                                       <span className="text-xs text-gray-400">
                                         {new Date(meetingGroup.date).toLocaleDateString('he-IL')}

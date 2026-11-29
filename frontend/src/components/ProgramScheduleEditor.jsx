@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { STAGES, resolveSchedule, unitDueDates, applyScheduleEdits } from '../lib/programSchedule.js'
+import { STAGES, resolveSchedule, unitDueDates, applyScheduleEdits, isPlausibleDate } from '../lib/programSchedule.js'
 import { challengeUnitRows } from '../lib/schoolScores.js'
 import { loadScheduleOverrides, saveScheduleOverrides, loadSchoolRows } from '../lib/visits.js'
 
@@ -7,8 +7,6 @@ import { loadScheduleOverrides, saveScheduleOverrides, loadSchoolRows } from '..
 // it saves itself, separately from the rest of the settings page. Saving applies this form's changes to a
 // fresh read, so a stale or unloaded copy never overwrites saved dates.
 
-// Guards against a half-typed year ("0202"), which the date input reports as a real date.
-const isPlausible = date => date >= '2026-01-01' && date <= '2028-12-31'
 const defaults = resolveSchedule()
 
 export default function ProgramScheduleEditor() {
@@ -75,7 +73,7 @@ export default function ProgramScheduleEditor() {
 
   async function saveEdits() {
     const dates = Object.values(edits).flatMap(kinds => Object.values(kinds).flatMap(Object.values))
-    if (!dates.every(d => d === null || isPlausible(d))) {
+    if (!dates.every(d => d === null || isPlausibleDate(d))) {
       setStatus('יש תאריך לא תקין — כדאי לבדוק את השנה')
       return
     }

@@ -4,7 +4,7 @@ import { resolveSchedule } from '../src/lib/programSchedule.js'
 import { teacherUnits, schoolScores } from '../src/lib/schoolScores.js'
 import {
   initialModel, setDiffer, closedStages, previousAnswers, completeness, toRecords, staleRecordIds,
-  baselineOf, dayChanged, idsToDelete, dayAfterSave,
+  baselineOf, dayChanged, idsToDelete, dayAfterSave, visitContacts, teamsSignature, draftStatus,
 } from '../src/lib/visitForm.js'
 import { assignTeamIds } from '../src/lib/teams.js'
 
@@ -305,4 +305,50 @@ test('team ids: new, repeated and already taken ids get a fresh one', () => {
   assert.equal(new Set(ids).size, 4)
   assert.ok(ids.every(Boolean))
   assert.ok(![ids[0], ids[2], ids[3]].includes('p'))
+})
+
+const mine = { mentor_name: 'אבנר' }
+const person = (id, name, custom_fields = {}, extra = {}) => ({ id, name, school: SCHOOL, role: 'מורה', custom_fields, ...extra })
+const teacher = person('m', 'מאיה', mine)
+const second = person('b', 'בר', mine)
+const principal = person('p', 'פנינה', mine, { role: 'מנהלת' })
+const other = person('o', 'עומר')
+const admin = person('x', 'מנהל המערכת', { ...mine, is_admin_row: true })
+const elsewhere = person('e', 'אלה', mine, { school: 'ב' })
+const everyone = [teacher, principal, other, admin, elsewhere, second]
+const ids = list => list.map(c => c.id)
+
+test('the form covers my teachers of the school, sorted by name', () => {
+  const { included, matching } = visitContacts(everyone, SCHOOL, [])
+  assert.deepEqual(ids(included), ['b', 'm'])
+  assert.deepEqual(ids(matching), ['b', 'm'])
+})
+
+test('a school with none of my teachers falls back to every contact except the admin row', () => {
+  const { included, matching } = visitContacts([principal, other, admin, elsewhere], SCHOOL, [])
+  assert.deepEqual(ids(included), ['o', 'p'])
+  assert.deepEqual(ids(matching), ['o', 'p'])
+})
+
+test('a contact with a record on the date is kept, and does not take part in LMS matching', () => {
+  const day = [{ contact_id: 'p' }, { contact_id: 'e' }, { contact_id: null }]
+  const { included, matching } = visitContacts(everyone, SCHOOL, day)
+  assert.deepEqual(ids(included).sort(), ['b', 'e', 'm', 'p'])
+  assert.deepEqual(ids(matching), ['b', 'm'])
+})
+
+test('rows of contacts the form does not cover are never deleted', () => {
+  const covered = [{ id: 'm', units: teacherUnits(teacher, SCHOOL) }]
+  const day = [{ id: '1', contact_id: 'p', team_id: null }, { id: '2', contact_id: 'o', team_id: 't9' }, { id: '3', contact_id: 'm', team_id: null }]
+  assert.deepEqual(staleRecordIds(day, [], covered), ['3'])
+})
+
+test('a stored draft is usable only for the same teachers and teams', () => {
+  const draft = { signature: teamsSignature(list), baseline: [], model: {} }
+  assert.equal(draftStatus(null, list), 'none')
+  assert.equal(draftStatus(draft, list), 'usable')
+  assert.equal(draftStatus(draft, [...list].reverse()), 'usable')
+  assert.equal(draftStatus(draft, list.slice(1)), 'ignored')
+  assert.equal(draftStatus(draft, [{ ...list[0], units: list[0].units.slice(1) }, list[1]]), 'ignored')
+  assert.equal(draftStatus({ ...draft, baseline: undefined }, list), 'ignored')
 })

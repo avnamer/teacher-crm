@@ -69,3 +69,11 @@ test('schedule edits change only what was edited, and null returns a date to its
   assert.deepEqual(applyScheduleEdits(stored, { 2: { units: { 3: null } }, 4: { stages: { brief: null } } }), { 1: stored[1] })
   assert.deepEqual(stored, copy)
 })
+
+test('a plausible date is a full date inside the program years', async () => {
+  const { isPlausibleDate } = await import('../src/lib/programSchedule.js')
+  for (const date of ['2026-01-01', '2027-06-15', '2028-12-31']) assert.equal(isPlausibleDate(date), true, date)
+  for (const date of ['', '0002-11-29', '0202-11-29', '2025-12-31', '2029-01-01', '20267-01-01', '2026-1-1', undefined]) {
+    assert.equal(isPlausibleDate(date), false, String(date))
+  }
+})

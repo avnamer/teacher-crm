@@ -4,7 +4,9 @@ import { resolveSchedule } from '../src/lib/programSchedule.js'
 import { teacherUnits, schoolScores } from '../src/lib/schoolScores.js'
 import {
   initialModel, setDiffer, closedStages, previousAnswers, completeness, toRecords, staleRecordIds,
+  baselineOf, dayChanged, idsToDelete, dayAfterSave,
 } from '../src/lib/visitForm.js'
+import { assignTeamIds } from '../src/lib/teams.js'
 
 const schedule = resolveSchedule()
 const SCHOOL = 'א'
@@ -252,4 +254,55 @@ test('opening ticks on a deleted team stay in its history row', () => {
   const saved = saveDay(day, initialModel(single, day), single, [])
   assert.deepEqual(saved.rows.map(r => r.opening), [{}])
   assert.deepEqual(saved.day.find(r => r.id === 't1').opening, { open_install: true })
+})
+
+const T1 = '2026-11-29T10:00:00.123+00:00'
+const T2 = '2026-11-29T11:00:00.456+00:00'
+const saved = (id, updated_at, extra = {}) => ({ id, updated_at, contact_id: 'd', team_id: null, ...extra })
+
+test('baseline keeps only the id and the server timestamp of each row', () => {
+  assert.deepEqual(baselineOf([saved('a', T1, { answers: {} })]), [{ id: 'a', updated_at: T1 }])
+})
+
+test('an unchanged day is not changed, in any row order', () => {
+  const base = baselineOf([saved('a', T1), saved('b', T2)])
+  assert.equal(dayChanged(base, [saved('b', T2), saved('a', T1)]), false)
+  assert.equal(dayChanged([], []), false)
+})
+
+test('the day changed when a row was added, updated, removed or replaced', () => {
+  const base = baselineOf([saved('a', T1)])
+  assert.equal(dayChanged(base, [saved('a', T1), saved('b', T1)]), true)
+  assert.equal(dayChanged(base, [saved('a', T2)]), true)
+  assert.equal(dayChanged(base, []), true)
+  assert.equal(dayChanged(base, [saved('b', T1)]), true)
+  assert.equal(dayChanged([], [saved('a', T1)]), true)
+})
+
+test('only stale rows the form was loaded with are deleted', () => {
+  const day = [saved('old', T1), saved('kept', T1, { team_id: 't1' }), saved('foreign', T2, { team_id: 't2' })]
+  const base = baselineOf(day.slice(0, 2))
+  assert.deepEqual(idsToDelete(day, ['kept'], list, base), ['old'])
+})
+
+test('the day after a save: written rows, plus untouched rows that were not deleted', () => {
+  const before = [saved('a', T1), saved('b', T1), saved('history', T1)]
+  const after = dayAfterSave(before, [saved('a', T2), saved('new', T2)], ['b'])
+  assert.deepEqual(baselineOf(after), [{ id: 'a', updated_at: T2 }, { id: 'new', updated_at: T2 }, { id: 'history', updated_at: T1 }])
+})
+
+test('team ids: a row keeps its own id', () => {
+  assert.deepEqual(assignTeamIds([{ id: 'x', index: 0 }, { id: 'y', index: 1 }], [{ id: 'p' }, { id: 'q' }]), ['x', 'y'])
+})
+
+test('team ids: a row without an id takes the current id at its original position, also after a deletion above it', () => {
+  assert.deepEqual(assignTeamIds([{ index: 1 }], [{ id: 'p' }, { id: 'q' }]), ['q'])
+})
+
+test('team ids: new, repeated and already taken ids get a fresh one', () => {
+  const ids = assignTeamIds([{ index: 0 }, { id: 'p', index: 1 }, { id: 'p', index: 2 }, {}], [{ id: 'p' }, { id: 'q' }])
+  assert.equal(ids[1], 'p')
+  assert.equal(new Set(ids).size, 4)
+  assert.ok(ids.every(Boolean))
+  assert.ok(![ids[0], ids[2], ids[3]].includes('p'))
 })

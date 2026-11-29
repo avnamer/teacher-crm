@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase.js'
 import { isAdminRow } from '../lib/teachers.js'
 import {
   MAX_TEAMS, GRADES, teamsOf, teachesOtherSchool, teamSchool, formatTeam, gradesOf, allSchools, sortGrades,
-  DAYS, PERIODS, planOf, formatPlan, newTeamId,
+  DAYS, PERIODS, planOf, formatPlan, assignTeamIds,
 } from '../lib/teams.js'
 
 // The teacher's teams ("נבחרות") on her page — the only place they're edited (see
@@ -53,6 +53,7 @@ export default function TeamsCard({ contact, onSaved }) {
   const [rows, setRows] = useState([])
   const [otherSchool, setOtherSchool] = useState(false)
   const [schools, setSchools] = useState([])
+  const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -60,17 +61,37 @@ export default function TeamsCard({ contact, onSaved }) {
   const multiSchool = teachesOtherSchool(contact)
   const teachesLabel = contact.gender === 'male' ? 'מלמד' : 'מלמדת'
 
+  // This contact's custom_fields as saved now: the page's copy may predate team ids or another edit.
+  async function readCustomFields() {
+    const { data, error: loadErr } = await supabase
+      .from('contacts').select('custom_fields').eq('id', contact.id).single()
+    if (loadErr) throw loadErr
+    return data.custom_fields || {}
+  }
+
   async function startEdit() {
-    setRows(teams.map(t => ({
+    setError('')
+    setLoading(true)
+    let saved
+    try {
+      saved = { custom_fields: await readCustomFields() }
+    } catch (err) {
+      setError('שגיאה בטעינת הנבחרות: ' + err.message)
+      return
+    } finally {
+      setLoading(false)
+    }
+    const savedMultiSchool = teachesOtherSchool(saved)
+    setRows(teamsOf(saved).map((t, index) => ({
       id: t.id,
+      index, // the team's position as saved, see assignTeamIds
       grades: gradesOf(t),
       students: t.students ?? '',
-      school: (multiSchool && t.school) || '', // '' = the primary school
+      school: (savedMultiSchool && t.school) || '', // '' = the primary school
       schedule: planOf(t.schedule),
       prep: planOf(t.prep),
     })))
-    setOtherSchool(multiSchool)
-    setError('')
+    setOtherSchool(savedMultiSchool)
     setEditing(true)
     // School options come from every teacher, so a school added on one teacher is
     // offered on the next one with the exact same spelling.
@@ -113,8 +134,7 @@ export default function TeamsCard({ contact, onSaved }) {
     if (rows.some(r => r.students !== '' && (!Number.isInteger(Number(r.students)) || Number(r.students) < 0))) {
       return setError('מספר תלמידים צריך להיות מספר שלם')
     }
-    const nextTeams = rows.map(r => ({
-      id: r.id || newTeamId(),
+    const editedTeams = rows.map(r => ({
       grades: r.grades,
       students: r.students === '' ? null : Number(r.students),
       // A team in the primary school carries no school of its own — see lib/teams.js.
@@ -127,11 +147,11 @@ export default function TeamsCard({ contact, onSaved }) {
     try {
       // Fresh read, then merge only the two keys this card owns — the WhatsApp sync
       // writes its cursors into the same custom_fields (see ContactDetail saveContact).
-      const { data: fresh, error: loadErr } = await supabase
-        .from('contacts').select('custom_fields').eq('id', contact.id).single()
-      if (loadErr) throw loadErr
+      const fresh = await readCustomFields()
+      const ids = assignTeamIds(rows, teamsOf({ custom_fields: fresh }))
+      const nextTeams = editedTeams.map((team, i) => ({ id: ids[i], ...team }))
       const custom_fields = {
-        ...(fresh.custom_fields || {}),
+        ...fresh,
         teams: nextTeams,
         teaches_other_school: otherSchool && nextTeams.some(t => t.school),
       }
@@ -151,12 +171,14 @@ export default function TeamsCard({ contact, onSaved }) {
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-lg font-semibold text-gray-800">🏆 נבחרות</h2>
         {!editing && (
-          <button onClick={startEdit}
-            className="px-3 py-1 border rounded-lg text-sm text-gray-700 hover:bg-gray-50">
-            ערוך
+          <button onClick={startEdit} disabled={loading}
+            className="px-3 py-1 border rounded-lg text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+            {loading ? 'טוען…' : 'ערוך'}
           </button>
         )}
       </div>
+
+      {!editing && error && <p className="text-sm text-red-600 mb-2">{error}</p>}
 
       {!editing ? (
         teams.length === 0 ? (

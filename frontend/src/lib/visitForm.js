@@ -196,3 +196,26 @@ export function staleRecordIds(dayRows, savedIds, teachers) {
     return Boolean(teacher) && hasTeam(teacher, r.team_id)
   }).map(r => r.id)
 }
+
+// Stale-form protection. A baseline is what the form knows about the saved day: [{ id, updated_at }].
+// Both values must come from the server, whose timestamp format differs from a client-made string.
+
+export const baselineOf = rows => rows.map(({ id, updated_at }) => ({ id, updated_at }))
+
+/** True when the day was saved elsewhere since the baseline: a row was added, updated or removed. */
+export function dayChanged(baseline, currentRows) {
+  const known = new Map(baseline.map(r => [r.id, r.updated_at]))
+  return currentRows.length !== known.size || currentRows.some(r => !known.has(r.id) || known.get(r.id) !== r.updated_at)
+}
+
+/** staleRecordIds, limited to rows the form was loaded with. */
+export function idsToDelete(dayRows, savedIds, teachers, baseline) {
+  const known = new Set(baseline.map(r => r.id))
+  return staleRecordIds(dayRows, savedIds, teachers).filter(id => known.has(id))
+}
+
+/** The day's rows after a save: the written ones, plus the rows from before that were not written or deleted. */
+export function dayAfterSave(before, written, deletedIds) {
+  const gone = new Set([...written.map(r => r.id), ...deletedIds])
+  return [...written, ...before.filter(r => !gone.has(r.id))]
+}

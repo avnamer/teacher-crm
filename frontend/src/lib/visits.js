@@ -1,12 +1,22 @@
 // Supabase reads and writes for the visit questionnaire and the school scores.
 import { supabase } from './supabase.js'
 import { resolveSchedule } from './programSchedule.js'
-import { teamsOf, teamsInSchool, newTeamId } from './teams.js'
-import { staleRecordIds } from './visitForm.js'
+import { teamsOf, teamsInSchool, assignTeamIds } from './teams.js'
+import { dayChanged, idsToDelete, dayAfterSave } from './visitForm.js'
 
 const PAGE = 1000
 const isMissing = error => ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(error?.code)
 const MIGRATION_HINT = 'הטבלה school_visits עדיין לא קיימת — הרץ את בלוק ה-SQL האחרון מ-supabase-setup.sql'
+const GRANT_HINT = 'אין הרשאה לטבלה school_visits — הרץ ב-SQL Editor את שורות ה-GRANT של school_visits מ-supabase-setup.sql ' +
+  '(אם כבר הרצת, בדוק שהתחברת עם החשבון של בעל המערכת)'
+const DAY_CHANGED = 'היום הזה נשמר ממקום אחר מאז שהטופס נטען, ולכן לא נשמר כלום. צריך לטעון את הדף מחדש.'
+
+/** A school_visits error, with a clear message for the setup problems. */
+function explain(error) {
+  if (isMissing(error)) return new Error(MIGRATION_HINT, { cause: error })
+  if (error.code === '42501') return new Error(GRANT_HINT, { cause: error })
+  return error
+}
 
 /** Reads a whole table in pages. `build` returns a fresh ordered query. */
 async function fetchAll(build) {
@@ -26,8 +36,7 @@ export async function loadVisits(school) {
       return school ? query.eq('school', school) : query
     })
   } catch (error) {
-    if (isMissing(error)) throw new Error(MIGRATION_HINT, { cause: error })
-    throw error
+    throw explain(error)
   }
 }
 
@@ -73,16 +82,10 @@ async function repairTeamIds(contactId) {
   // Fresh read: the WhatsApp sync writes into the same custom_fields.
   const { data, error } = await supabase.from('contacts').select('custom_fields').eq('id', contactId).single()
   if (error) throw error
-  const used = new Set()
-  let changed = false
-  const teams = teamsOf(data).map(team => {
-    const keep = team.id && !used.has(team.id)
-    const id = keep ? team.id : newTeamId()
-    used.add(id)
-    if (!keep) changed = true
-    return keep ? team : { ...team, id }
-  })
-  if (!changed) return data.custom_fields
+  const current = teamsOf(data)
+  if (!hasBadIds(current)) return data.custom_fields
+  const ids = assignTeamIds(current)
+  const teams = current.map((team, i) => ({ ...team, id: ids[i] }))
   const custom_fields = { ...(data.custom_fields || {}), teams }
   const saved = await supabase.from('contacts').update({ custom_fields }).eq('id', contactId)
   if (saved.error) throw saved.error
@@ -102,26 +105,34 @@ export async function ensureTeamIds(contact, school) {
 }
 
 /**
- * Saves one visit day. Upserts first and only then removes the day's rows that are no longer part of it
- * (e.g. after switching between one questionnaire and one per team), so a failure never loses answers.
+ * Saves one visit day and returns the day's rows as the server has them.
+ * `baseline` = baselineOf() the rows the form was built on. If the day was saved elsewhere since, nothing is
+ * written and the error has code 'DAY_CHANGED'. (The check and the write are not one transaction.)
+ * Upserts first and only then removes the day's rows that are no longer part of it (e.g. after switching between
+ * one questionnaire and one per team), so a failure never loses answers. If only the removal fails, `error.day`
+ * has the day's rows, for a new baseline.
  * `teachers` = the teachers the form covered, with their units; rows of deleted teams are kept (staleRecordIds).
  */
-export async function saveVisit({ school, date, rows, teachers }) {
-  let savedIds = []
+export async function saveVisit({ school, date, rows, teachers, baseline }) {
+  const before = await supabase.from('school_visits').select('*').eq('school', school).eq('visit_date', date)
+  if (before.error) throw explain(before.error)
+  if (dayChanged(baseline, before.data)) throw Object.assign(new Error(DAY_CHANGED), { code: 'DAY_CHANGED' })
+
+  let written = []
   if (rows.length) {
     const now = new Date().toISOString()
     const { data, error } = await supabase.from('school_visits')
       .upsert(rows.map(r => ({ ...r, updated_at: now })), { onConflict: 'school,contact_id,team_id,visit_date' })
-      .select('id')
-    if (error) throw isMissing(error) ? new Error(MIGRATION_HINT) : error
-    savedIds = data.map(r => r.id)
+      .select('*')
+    if (error) throw explain(error)
+    written = data
   }
-  const { data: day, error } = await supabase.from('school_visits').select('id, contact_id, team_id')
-    .eq('school', school).eq('visit_date', date)
-  if (error) throw error
-  const stale = staleRecordIds(day, savedIds, teachers)
+  const stale = idsToDelete(before.data, written.map(r => r.id), teachers, baseline)
   if (stale.length) {
     const removed = await supabase.from('school_visits').delete().in('id', stale)
-    if (removed.error) throw removed.error
+    if (removed.error) throw Object.assign(explain(removed.error), { day: dayAfterSave(before.data, written, []) })
   }
+  // Built from what this save saw and wrote, not read again: a save made elsewhere meanwhile must still count
+  // as a change next time.
+  return dayAfterSave(before.data, written, stale)
 }

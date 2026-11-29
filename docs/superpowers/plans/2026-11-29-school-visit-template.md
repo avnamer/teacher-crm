@@ -1043,7 +1043,11 @@ CREATE TABLE IF NOT EXISTS school_visits (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT school_visits_key UNIQUE NULLS NOT DISTINCT (school, contact_id, team_id, visit_date)
 );
+-- Supabase לא חושף יותר טבלאות חדשות אוטומטית: בלי ה-GRANT האפליקציה מקבלת שגיאת הרשאה (42501).
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.school_visits TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.school_visits TO service_role; -- סקריפטים עם service key
 ALTER TABLE school_visits ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Owner full access" ON school_visits;
 CREATE POLICY "Owner full access" ON school_visits FOR ALL
   USING (auth.jwt() ->> 'email' = 'avnamer@gmail.com')
   WITH CHECK (auth.jwt() ->> 'email' = 'avnamer@gmail.com');

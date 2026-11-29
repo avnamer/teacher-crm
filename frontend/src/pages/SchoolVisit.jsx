@@ -11,6 +11,7 @@ import {
 import { teacherUnits, newestFirst, studentTeamScores } from '../lib/schoolScores.js'
 import {
   ALL, isMulti, initialModel, setDiffer, closedStages, previousAnswers, formUnits, completeness, toRecords,
+  baselineOf, dayChanged,
 } from '../lib/visitForm.js'
 import { loadVisits, loadScheduleOverrides, loadTeamRows, ensureTeamIds, saveVisit } from '../lib/visits.js'
 
@@ -34,7 +35,14 @@ const shortDate = iso => `${Number(iso.slice(8))}.${Number(iso.slice(5, 7))}`
 export default function SchoolVisit() {
   const [params, setParams] = useSearchParams()
   const school = params.get('school') || ''
-  const date = params.get('date') || israelDate()
+  const urlDate = params.get('date')
+  const date = urlDate || israelDate()
+  // Bumped to load the form again from the saved records.
+  const [version, setVersion] = useState(0)
+  // The date goes into the URL, so a reload on another day opens the same visit and finds its draft.
+  useEffect(() => {
+    if (!urlDate) setParams({ school, date }, { replace: true })
+  }, [urlDate, school, date, setParams])
   return (
     <div className="max-w-2xl mx-auto space-y-4">
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-2">
@@ -46,7 +54,9 @@ export default function SchoolVisit() {
             className="px-2 py-1 border rounded-lg" />
         </label>
       </div>
-      {school ? <VisitForm key={`${school}|${date}`} school={school} date={date} /> : <p className="text-center text-gray-500">לא נבחר בית ספר.</p>}
+      {school ? (
+        <VisitForm key={`${school}|${date}|${version}`} school={school} date={date} onReload={() => setVersion(v => v + 1)} />
+      ) : <p className="text-center text-gray-500">לא נבחר בית ספר.</p>}
     </div>
   )
 }
@@ -69,9 +79,13 @@ async function loadForm(school, date) {
   }
 }
 
-function VisitForm({ school, date }) {
+function VisitForm({ school, date, onReload }) {
   const [data, setData] = useState(null)
   const [model, setModel] = useState(null)
+  // The saved rows the model was built on (see saveVisit); a restored draft brings its own.
+  const [baseline, setBaseline] = useState([])
+  // True when the day was saved elsewhere since then: saving is blocked, so the newer records stay.
+  const [conflict, setConflict] = useState(false)
   const [restored, setRestored] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -85,9 +99,11 @@ function VisitForm({ school, date }) {
       const fresh = initialModel(loaded.teachers, loaded.day, loaded.prior)
       const draft = readDraft(school, date)
       // A draft made for a different list of teachers or teams is ignored.
-      const usable = draft?.signature === teamsSignature(loaded.teachers)
+      const usable = draft?.signature === teamsSignature(loaded.teachers) && Array.isArray(draft.baseline)
       setData(loaded)
       setModel(usable ? draft.model : fresh)
+      setBaseline(usable ? draft.baseline : baselineOf(loaded.day))
+      setConflict(usable && dayChanged(draft.baseline, loaded.day))
       setRestored(usable)
     }).catch(err => { console.error('Error loading visit form:', err); if (!cancelled) setError(err.message) })
     return () => { cancelled = true }
@@ -98,31 +114,43 @@ function VisitForm({ school, date }) {
     [data, model, date]
   )
 
+  const keepDraft = (nextModel, nextBaseline) =>
+    writeDraft(school, date, { signature: teamsSignature(data.teachers), baseline: nextBaseline, model: nextModel })
   function change(next) {
     setModel(next)
     setSaved(false)
-    writeDraft(school, date, { signature: teamsSignature(data.teachers), model: next })
+    keepDraft(next, baseline)
   }
+  // Loads the form again, so it shows what is saved now.
   function discardDraft() {
     writeDraft(school, date, null)
-    setModel(initialModel(data.teachers, data.day, data.prior))
-    setRestored(false)
+    onReload()
   }
   const changeTeacher = (id, state) => change({ ...model, teachers: { ...model.teachers, [id]: state } })
 
   async function save() {
     setSaving(true)
+    setSaved(false)
     setError('')
     try {
       const rows = toRecords({ model, teachers: data.teachers, prior: data.prior, school, date })
-      await saveVisit({ school, date, rows, teachers: data.teachers })
-      // The saved rows are now this day's records, e.g. for discarding a draft.
-      setData(current => ({ ...current, day: rows }))
+      const day = await saveVisit({ school, date, rows, teachers: data.teachers, baseline })
+      setBaseline(baselineOf(day))
       writeDraft(school, date, null)
       setRestored(false)
       setSaved(true)
     } catch (err) {
       console.error('Error saving visit:', err)
+      if (err.code === 'DAY_CHANGED') {
+        keepDraft(model, baseline)
+        setConflict(true)
+        return
+      }
+      // The answers were written but old rows remain: the next save starts from what is saved now.
+      if (err.day) {
+        setBaseline(baselineOf(err.day))
+        keepDraft(model, baselineOf(err.day))
+      }
       setError('שגיאה בשמירה: ' + err.message + ' (התשובות נשארו בטופס)')
     } finally {
       setSaving(false)
@@ -132,6 +160,18 @@ function VisitForm({ school, date }) {
   if (!data || !model) return error ? <p className="text-red-600 text-center">{error}</p> : <p className="text-gray-500 text-center">טוען...</p>
   if (!data.teachers.length) return <p className="text-gray-500 text-center">לא נמצאו מורים בבית הספר הזה.</p>
   const lastEquipment = newestFirst(data.prior.filter(v => v.contact_id === null))
+  // Shown at the top (a restored draft) and next to the save button (a save that was refused).
+  const conflictWarning = conflict && (
+    <div role="alert" className="text-sm bg-red-50 border border-red-300 rounded-lg p-3 text-red-800 space-y-2">
+      <p>
+        ⚠️ היום הזה נשמר ממקום אחר מאז שהטופס הזה מולא, ולכן אי אפשר לשמור אותו: השמירה הייתה דורסת את מה שנשמר.
+        צריך לטעון את הדף מחדש. אפשר להעתיק מכאן מה שצריך, ואז לבטל את הטיוטה (התשובות שבטופס יימחקו).
+      </p>
+      <button type="button" onClick={discardDraft} className="px-3 py-1 bg-white border border-red-300 rounded-lg">
+        בטל את הטיוטה וטען את מה שנשמר
+      </button>
+    </div>
+  )
 
   return (
     <div className="space-y-4">
@@ -157,9 +197,11 @@ function VisitForm({ school, date }) {
         )}
       </div>
 
+      {conflictWarning}
+
       {/* Locked while saving: a successful save drops the draft, so an answer changed meanwhile would be lost. */}
       <fieldset disabled={saving} className="min-w-0 space-y-4">
-        {restored && (
+        {restored && !conflict && (
           <p className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-800">
             שוחזרה טיוטה שלא נשמרה.{' '}
             <button type="button" className="underline" onClick={discardDraft}>
@@ -187,8 +229,10 @@ function VisitForm({ school, date }) {
         </Section>
       </fieldset>
 
+      {conflictWarning}
+
       <div className="flex items-center gap-3 flex-wrap pb-6">
-        <button type="button" onClick={save} disabled={saving}
+        <button type="button" onClick={save} disabled={saving || conflict}
           className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
           {saving ? 'שומר...' : 'שמור ביקור'}
         </button>

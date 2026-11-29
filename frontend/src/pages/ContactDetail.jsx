@@ -121,8 +121,13 @@ export default function ContactDetail() {
   async function toggleDashboardTask(col) {
     if (savingTaskKey) return
     setSavingTaskKey(col.key)
-    const customFields = { ...(contact.custom_fields || {}), [col.key]: !isTaskDone(contact, col), _manual_edit: true }
+    const done = !isTaskDone(contact, col)
     try {
+      // Fresh read, so only these two keys change (see saveContact).
+      const { data: fresh, error: loadErr } = await supabase
+        .from('contacts').select('custom_fields').eq('id', id).single()
+      if (loadErr) throw loadErr
+      const customFields = { ...(fresh.custom_fields || {}), [col.key]: done, _manual_edit: true }
       const { data, error } = await supabase
         .from('contacts')
         .update({ custom_fields: customFields })
@@ -222,7 +227,11 @@ export default function ContactDetail() {
   }
 
   async function clearWhatsAppCursor(metadata) {
-    const fields = contact.custom_fields || {}
+    // Fresh read, so only the cursor changes (see saveContact).
+    const { data: fresh, error: loadErr } = await supabase
+      .from('contacts').select('custom_fields').eq('id', contact.id).single()
+    if (loadErr) { console.error('Error clearing whatsapp cursor:', loadErr); return }
+    const fields = fresh.custom_fields || {}
     let nextFields
     if (metadata?.source === 'group' && metadata?.group_id) {
       const { [metadata.group_id]: _removed, ...restGroupCursors } = fields.whatsappLastGroupMessageAt || {}

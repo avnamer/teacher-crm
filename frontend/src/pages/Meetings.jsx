@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase.js'
 import AddMeetingModal from '../components/AddMeetingModal.jsx'
 import { isMyTeacher, isAdminRow } from '../lib/teachers.js'
 import { teacherSchools } from '../lib/teams.js'
+import { israelDate } from '../lib/programSchedule.js'
 import { isCompletedMeeting, isScheduledMeeting, groupMeetingsByGroupId, OFFICE_LOCATION, VIDEO_LOCATION } from '../lib/meetings.js'
 import { analyzeManualMeeting, needsMeetingAnalysis, findDuplicateMeetingClusters } from '../lib/meetingAnalysis.js'
 import MeetingMergeProposal from '../components/MeetingMergeProposal.jsx'
@@ -795,7 +796,7 @@ export default function Meetings() {
                                       )}
                                       {schoolEntry.school !== 'ללא בית ספר' && (
                                         <Link
-                                          to={`/schools/visit?school=${encodeURIComponent(schoolEntry.school)}&date=${dateInputValue(meetingGroup.date)}`}
+                                          to={`/schools/visit?school=${encodeURIComponent(schoolEntry.school)}&date=${israelDate(meetingGroup.date)}`}
                                           onClick={e => e.stopPropagation()}
                                           className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 hover:bg-blue-100"
                                         >

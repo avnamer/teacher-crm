@@ -9,7 +9,9 @@ import { appliesTo, newestFirst } from './schoolScores.js'
 
 export const ALL = 'all'
 export const emptyForm = () => ({ answers: {}, stages: {}, note: '' })
-export const isMulti = units => units.length > 1
+/** Separate forms are possible only when every team can be told apart: 2+ units with unique, non-empty ids. */
+export const isMulti = units =>
+  units.length > 1 && units.every(u => u.teamId !== null) && new Set(units.map(u => u.teamId)).size === units.length
 
 export const formUnits = (units, formKey) => (formKey === ALL ? units : units.filter(u => u.teamId === formKey))
 const teamIdsOf = (units, formKey) => formUnits(units, formKey).map(u => u.teamId)
@@ -20,14 +22,18 @@ const hasContent = form =>
 
 const copy = value => JSON.parse(JSON.stringify(value))
 
-/** A saved record as a form. 'done' stages already closed earlier are left out: they show as carried. */
+/**
+ * A saved record as a form. 'done' stages already closed earlier are left out (they show as carried), unless that
+ * would leave the form empty: an empty form is not saved, so the next save would delete the record.
+ */
 function formFrom(record, closed) {
   const stages = {}
   for (const [challenge, own] of Object.entries(record.stages || {})) {
     const kept = Object.entries(own).filter(([key, value]) => !(value === 'done' && closed[challenge]?.[key]))
     if (kept.length) stages[challenge] = Object.fromEntries(kept)
   }
-  return { answers: { ...record.answers }, stages, note: record.note || '' }
+  const form = { answers: { ...record.answers }, stages, note: record.note || '' }
+  return hasContent(form) ? form : { ...form, stages: copy(record.stages || {}) }
 }
 
 function teacherState(teacher, dayRecords, prior) {
@@ -39,7 +45,8 @@ function teacherState(teacher, dayRecords, prior) {
   const opening = Object.assign({}, ...mine.map(r => r.opening || {}))
   const combined = mine.find(r => r.team_id === null)
   if (combined || !multi) {
-    const record = combined || mine.find(r => r.team_id === teacher.units[0].teamId)
+    // Without separate forms, a team record can only be loaded into the combined one: first team in unit order.
+    const record = combined || teacher.units.map(u => mine.find(r => r.team_id === u.teamId)).find(Boolean)
     return { differ: false, forms: { [ALL]: load(record, ALL) }, opening }
   }
   const forms = Object.fromEntries(teacher.units.map(u => {
@@ -62,7 +69,7 @@ export function initialModel(teachers, dayRecords, prior = []) {
 
 /** Answers "are the teams materially different?". true -> false keeps only the first filled team form. */
 export function setDiffer(state, units, differ) {
-  if (state.differ === differ) return state
+  if (state.differ === differ || (differ && !isMulti(units))) return state
   if (differ) {
     const base = state.forms[ALL] || emptyForm()
     return { ...state, differ, forms: Object.fromEntries(units.map(u => [u.teamId, copy(base)])) }

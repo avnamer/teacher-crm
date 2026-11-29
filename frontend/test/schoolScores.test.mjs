@@ -150,3 +150,39 @@ test('student teams: a unit at position 0 counts as behind when nothing was reac
   const [team] = studentTeamScores(rows, [dana], SCHOOL, s, '2026-11-29').teams
   assert.deepEqual([team.pace, team.status, team.unitsBehind], [4, 'late', 1])
 })
+
+test('a holiday inside a delay is not counted', () => {
+  const stages = { 1: { ...done(['brief', 'research', 'sketch']), model: 'in_progress' } }
+  assert.equal(scheduleScore(schedule, stages, '2026-12-14'), 8) // 16 days late, 7 of them Hanukkah
+})
+
+test('teacher LMS of a school weights teachers by their students', () => {
+  const ron = { id: 'r', name: 'רון לוי', school: SCHOOL, custom_fields: { teams: [{ id: 'r1', students: 10 }] } }
+  const COURSE = 'מערכי שיעור למורה'
+  const rows = [['דנה', 1, [1, 1]], ['רון', 2, [1, 0]]].flatMap(([teacher_name, team, entered]) =>
+    entered.map((n, i) => lmsRow('teachers', COURSE, `מערך ${i + 1}`, i + 1, n, { team, teacher_name })))
+  const s = schoolScores({ school: SCHOOL, teachers: [dana, ron], visits: [], teamRows: rows, schedule, date: '2026-11-29' })
+  assert.deepEqual(s.teacherLms, { value: 9, date: '2026-11-25' }) // (10 * 40 + 5 * 10) / 50
+})
+
+test('student delay is measured on the snapshot day, not on D', () => {
+  const rows = studentRows(1, [40, 0, 0, 0, 0, 0])
+  const r = studentTeamScores(rows, [dana], SCHOOL, unitDates, '2027-01-10')
+  // on 25.11 unit 2 (due 10.11) is two weeks late; measured on 10.1 it would score 0 with five units behind
+  assert.deepEqual([r.date, r.teams[0].pace, r.teams[0].unitsBehind], ['2026-11-25', 6, 1])
+})
+
+test('a snapshot time is converted to a date once, not once per row', () => {
+  const stamps = ['2026-11-23T10:00:00+00:00', '2026-11-24T10:00:00+00:00']
+  const rows = stamps.flatMap(as_of => Array.from({ length: 50 }, (_, i) =>
+    lmsRow(i % 2 ? 'teachers' : 'students', CH1, `יחידה ${i}`, i, 1, { team: 1, teacher_name: 'דנה', registered: 40, as_of })))
+  const original = Date.prototype.toLocaleDateString
+  let calls = 0
+  Date.prototype.toLocaleDateString = function (...args) { calls++; return original.apply(this, args) }
+  try {
+    schoolScores({ school: SCHOOL, teachers: [dana], visits: [], teamRows: rows, schedule, date: '2026-11-29' })
+  } finally {
+    Date.prototype.toLocaleDateString = original
+  }
+  assert.ok(calls <= stamps.length, `${calls} conversions for ${stamps.length} snapshot times`)
+})

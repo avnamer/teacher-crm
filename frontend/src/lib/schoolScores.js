@@ -90,8 +90,16 @@ function equipmentScore(visits, date) {
   return NONE
 }
 
+// The time-zone conversion is slow and thousands of rows share a few snapshot times, so each is converted once.
+const snapshotDays = new Map()
+function snapshotDay(asOf) {
+  let day = snapshotDays.get(asOf)
+  if (day === undefined) snapshotDays.set(asOf, (day = israelDate(asOf)))
+  return day
+}
+
 function latestSnapshot(rows, date) {
-  const upTo = rows.filter(r => israelDate(r.as_of) <= date)
+  const upTo = rows.filter(r => snapshotDay(r.as_of) <= date)
   const asOf = upTo.map(r => r.as_of).sort().pop()
   return { asOf, rows: upTo.filter(r => r.as_of === asOf) }
 }
@@ -148,7 +156,7 @@ export function studentTeamScores(rows, teachers, school, schedule, date) {
   const empty = { date: null, teams: [] }
   const snapshot = latestSnapshot(rows.filter(r => r.role === 'students'), date)
   if (!snapshot.asOf) return empty
-  const day = israelDate(snapshot.asOf)
+  const day = snapshotDay(snapshot.asOf)
   const due = dueUnits(schedule, snapshot.rows, day)
   if (!due) return empty
   const challenge = schedule.find(c => c.number === due.number)
@@ -180,7 +188,7 @@ export function studentTeamScores(rows, teachers, school, schedule, date) {
 export function teacherLmsScore(teacher, rows, teachers, schedule, date) {
   const snapshot = latestSnapshot(rows.filter(r => r.role === 'teachers'), date)
   if (!snapshot.asOf) return NONE
-  const day = israelDate(snapshot.asOf)
+  const day = snapshotDay(snapshot.asOf)
   const myTeams = new Set(snapshot.rows.filter(r => matchTeacher(r.teacher_name, teachers)?.id === teacher.id).map(r => r.team))
   if (!myTeams.size) return NONE
 

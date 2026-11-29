@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveSchedule } from '../src/lib/programSchedule.js'
-import { teacherUnits } from '../src/lib/schoolScores.js'
+import { teacherUnits, schoolScores } from '../src/lib/schoolScores.js'
 import {
   initialModel, setDiffer, closedStages, previousAnswers, completeness, toRecords, staleRecordIds,
 } from '../src/lib/visitForm.js'
@@ -125,7 +125,7 @@ test('loading a saved day: carried done stages show as closed and are merged aga
 
 test('loading separate forms: a stage is stripped only if closed for that team', () => {
   const prior = [rec({ team_id: 't1', stages: { 1: { brief: 'done' } } })]
-  const day = ['t1', 't2'].map(team_id => rec({ team_id, visit_date: date, stages: { 1: { brief: 'done' } } }))
+  const day = ['t1', 't2'].map(team_id => rec({ team_id, visit_date: date, answers: { atmosphere: 5 }, stages: { 1: { brief: 'done' } } }))
   const m = initialModel(list, day, prior)
   assert.deepEqual(m.teachers.d.forms.t1.stages, {})
   assert.deepEqual(m.teachers.d.forms.t2.stages, { 1: { brief: 'done' } })
@@ -159,4 +159,97 @@ test('separate -> combined keeps the first team form that has content', () => {
   const s = setDiffer(initialModel(list, []).teachers.d, list[0].units, true)
   s.forms.t2.answers.atmosphere = 3
   assert.equal(setDiffer(s, list[0].units, false).forms.all.answers.atmosphere, 3)
+})
+
+// What the database holds after a save: rows are upserted on (contact_id, team_id), then stale ones are deleted.
+function saveDay(day, model, teachers, prior) {
+  const rows = toRecords({ model, teachers, prior, school: SCHOOL, date })
+  const upserted = rows.map(r => {
+    const existing = day.find(d => d.contact_id === r.contact_id && d.team_id === r.team_id)
+    return { ...r, id: existing?.id || `${r.contact_id}/${r.team_id}` }
+  })
+  const savedIds = upserted.map(r => r.id)
+  const all = [...day.filter(d => !savedIds.includes(d.id)), ...upserted]
+  const stale = staleRecordIds(all, savedIds, teachers)
+  return { rows, stale, day: all.filter(r => !stale.includes(r.id)) }
+}
+
+test('save -> reload -> save keeps a row of carried stages after a back-dated earlier visit', () => {
+  const first = initialModel(list, [])
+  first.teachers.r.forms.all.stages = { 1: { brief: 'done' } }
+  const saved = saveDay([], first, list, [])
+  const backDated = [rec({ contact_id: 'r', stages: { 1: { brief: 'done' } } })]
+  const again = saveDay(saved.day, initialModel(list, saved.day, backDated), list, backDated)
+  assert.deepEqual(again.rows, saved.rows)
+  assert.deepEqual(again.stale, [])
+})
+
+test('save -> reload -> save keeps a stage that was reopened and marked done again', () => {
+  const prior = [rec({ contact_id: 'r', stages: { 1: { brief: 'done' } } })]
+  const first = initialModel(list, [], prior)
+  first.teachers.r.forms.all.stages = { 1: { brief: 'done' } }
+  const saved = saveDay([], first, list, prior)
+  assert.deepEqual(saved.rows.map(r => [r.contact_id, r.stages]), [['r', { 1: { brief: 'done' } }]])
+  const again = saveDay(saved.day, initialModel(list, saved.day, prior), list, prior)
+  assert.deepEqual(again.rows, saved.rows)
+  assert.deepEqual(again.stale, [])
+})
+
+test('teams without ids or with duplicate ids get one combined questionnaire', () => {
+  for (const ids of [[undefined, undefined], ['x', 'x'], [undefined, 't2']]) {
+    const teacher = { ...dana, custom_fields: { teams: [{ id: ids[0], students: 10 }, { id: ids[1], students: 30 }] } }
+    const odd = [{ id: 'd', name: 'דנה', units: teacherUnits(teacher, SCHOOL) }]
+    const m = initialModel(odd, [])
+    assert.deepEqual(m.teachers.d, { differ: false, forms: { all: { answers: {}, stages: {}, note: '' } }, opening: {} })
+    assert.equal(setDiffer(m.teachers.d, odd[0].units, true), m.teachers.d)
+    const c = completeness({ model: m, teachers: odd, prior: [], schedule, date })
+    assert.ok(!c.missing.some(q => q.id === 'q-d-differ'))
+    m.teachers.d.forms.all.answers.atmosphere = 8
+    const saved = saveDay([], m, odd, [])
+    assert.deepEqual(saved.rows.map(r => [r.contact_id, r.team_id]), [['d', null]])
+    assert.deepEqual(initialModel(odd, saved.day).teachers.d.forms.all.answers, { atmosphere: 8 })
+  }
+})
+
+test('a teacher without separate forms still loads a record of a later team', () => {
+  const units = [{ contactId: 'd', teamId: null, students: 10 }, { contactId: 'd', teamId: 't2', students: 30 }]
+  const m = initialModel([{ id: 'd', name: 'דנה', units }], [rec({ team_id: 't2', answers: { atmosphere: 4 } })])
+  assert.deepEqual(m.teachers.d.forms.all.answers, { atmosphere: 4 })
+})
+
+test('a combined record of teams without ids still weights each team', () => {
+  const noIds = { ...dana, custom_fields: { teams: [{ students: 10 }, { students: 30 }] } }
+  const other = { id: 'r', name: 'רון', school: SCHOOL, custom_fields: { teams: [{ id: 'r1', students: 40 }] } }
+  const visits = [rec({ answers: { atmosphere: 10 } }), rec({ contact_id: 'r', answers: { atmosphere: 0 } })]
+  const s = schoolScores({ school: SCHOOL, teachers: [noIds, other], visits, teamRows: [], schedule, date })
+  assert.equal(s.atmosphere.value, 5)
+})
+
+test('separate forms -> one team left -> second team added again', () => {
+  const day = ['t1', 't2'].map((team_id, i) => ({ ...rec({ team_id, visit_date: date, answers: { atmosphere: i + 1 } }), id: team_id }))
+  const single = [{ ...list[0], units: [list[0].units[1]] }]
+  const one = saveDay(day, initialModel(single, day), single, [])
+  assert.deepEqual(one.rows.map(r => [r.team_id, r.answers.atmosphere]), [[null, 2]])
+  assert.deepEqual(one.stale, ['t2']) // t1 was deleted, so its row stays as history
+  assert.deepEqual(one.day.map(r => r.id), ['t1', 'd/null'])
+
+  const back = [list[0]]
+  const model = initialModel(back, one.day)
+  assert.equal(model.teachers.d.differ, false)
+  assert.equal(model.teachers.d.forms.all.answers.atmosphere, 2)
+  model.teachers.d = setDiffer(model.teachers.d, back[0].units, true)
+  const two = saveDay(one.day, model, back, [])
+  assert.deepEqual(two.rows.map(r => [r.team_id, r.answers.atmosphere]), [['t1', 2], ['t2', 2]])
+  assert.deepEqual(two.stale, ['d/null'])
+})
+
+test('opening ticks on a deleted team stay in its history row', () => {
+  const day = [
+    { ...rec({ team_id: 't1', visit_date: date, answers: { atmosphere: 1 }, opening: { open_install: true } }), id: 't1' },
+    { ...rec({ team_id: 't2', visit_date: date, answers: { atmosphere: 2 } }), id: 't2' },
+  ]
+  const single = [{ ...list[0], units: [list[0].units[1]] }]
+  const saved = saveDay(day, initialModel(single, day), single, [])
+  assert.deepEqual(saved.rows.map(r => r.opening), [{}])
+  assert.deepEqual(saved.day.find(r => r.id === 't1').opening, { open_install: true })
 })

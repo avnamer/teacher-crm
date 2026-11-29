@@ -21,7 +21,7 @@
 - Dates are ISO strings `YYYY-MM-DD` and compare correctly with `<`.
 - Modules that tests import must not import `lib/supabase.js` (it needs `import.meta.env`). Pure modules may import only other pure modules: `teams.js`, `teachers.js`, `programSchedule.js`, `visitQuestions.js`, `lmsTeacher.js`.
 - Every commit message ends with the line `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
-- Run tests from `frontend/`: `node --test test/`
+- Run tests from `frontend/`: `node --test test/*.test.mjs`
 
 ## File map
 
@@ -741,7 +741,7 @@ Note on the second `weightedAverage` assertion: weights 20 and 0 → the unknown
 
 Note on `previousVisitDate` in the test: the visit dates are 1.11 and 29.11, so the result is 28.11.
 
-- [ ] **Step 4: Run** `node --test test/` → all PASS.
+- [ ] **Step 4: Run** `node --test test/*.test.mjs` → all PASS.
 
 - [ ] **Step 5: Commit** both files — `feat: school score calculations`
 
@@ -1008,7 +1008,7 @@ export function toRecords({ model, teachers, prior, school, date }) {
 }
 ```
 
-- [ ] **Step 4: Run** `node --test test/` → all PASS.
+- [ ] **Step 4: Run** `node --test test/*.test.mjs` → all PASS.
 
 - [ ] **Step 5: Commit** both files — `feat: visit questionnaire state logic`
 
@@ -1068,6 +1068,7 @@ export const newTeamId = () => Math.random().toString(36).slice(2, 10)
 import { supabase } from './supabase.js'
 import { resolveSchedule } from './programSchedule.js'
 import { teamsOf, teamsInSchool, newTeamId } from './teams.js'
+import { staleRecordIds } from './visitForm.js'
 
 const PAGE = 1000
 const isMissing = error => ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(error?.code)
@@ -1144,9 +1145,9 @@ export async function ensureTeamIds(contact, school) {
 /**
  * Saves one visit day. Upserts first and only then removes the day's rows that are no longer part of it
  * (e.g. after switching between one questionnaire and one per team), so a failure never loses answers.
- * `contactIds` = the teachers the form covered.
+ * `teachers` = the teachers the form covered, with their units; rows of deleted teams are kept (staleRecordIds).
  */
-export async function saveVisit({ school, date, rows, contactIds }) {
+export async function saveVisit({ school, date, rows, teachers }) {
   let savedIds = []
   if (rows.length) {
     const now = new Date().toISOString()
@@ -1156,12 +1157,10 @@ export async function saveVisit({ school, date, rows, contactIds }) {
     if (error) throw isMissing(error) ? new Error(MIGRATION_HINT) : error
     savedIds = data.map(r => r.id)
   }
-  const { data: day, error } = await supabase.from('school_visits').select('id, contact_id')
+  const { data: day, error } = await supabase.from('school_visits').select('id, contact_id, team_id')
     .eq('school', school).eq('visit_date', date)
   if (error) throw error
-  const stale = day
-    .filter(r => !savedIds.includes(r.id) && (r.contact_id === null || contactIds.includes(r.contact_id)))
-    .map(r => r.id)
+  const stale = staleRecordIds(day, savedIds, teachers)
   if (stale.length) {
     const removed = await supabase.from('school_visits').delete().in('id', stale)
     if (removed.error) throw removed.error
@@ -1169,7 +1168,7 @@ export async function saveVisit({ school, date, rows, contactIds }) {
 }
 ```
 
-- [ ] **Step 5: Check** — `npm run build` succeeds; `node --test test/` passes.
+- [ ] **Step 5: Check** — `npm run build` succeeds; `node --test test/*.test.mjs` passes.
 
 - [ ] **Step 6: Commit** the four files — `feat: school_visits table, data access, stable team ids`
 
@@ -1266,7 +1265,7 @@ function VisitForm({ school, date }) {
     let cancelled = false
     loadForm(school, date).then(loaded => {
       if (cancelled) return
-      const fresh = initialModel(loaded.teachers, loaded.day)
+      const fresh = initialModel(loaded.teachers, loaded.day, loaded.prior)
       const draft = readDraft(school, date)
       // A draft made for a different list of teachers or teams is ignored.
       const usable = draft && loaded.teachers.every(t => draft.teachers?.[t.id] &&
@@ -1295,7 +1294,7 @@ function VisitForm({ school, date }) {
     setError('')
     try {
       const rows = toRecords({ model, teachers: data.teachers, prior: data.prior, school, date })
-      await saveVisit({ school, date, rows, contactIds: data.teachers.map(t => t.id) })
+      await saveVisit({ school, date, rows, teachers: data.teachers })
       writeDraft(school, date, null)
       setRestored(false)
       setSaved(true)
@@ -1339,7 +1338,7 @@ function VisitForm({ school, date }) {
         <p className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-800">
           שוחזרה טיוטה שלא נשמרה.{' '}
           <button type="button" className="underline"
-            onClick={() => { writeDraft(school, date, null); setModel(initialModel(data.teachers, data.day)); setRestored(false) }}>
+            onClick={() => { writeDraft(school, date, null); setModel(initialModel(data.teachers, data.day, data.prior)); setRestored(false) }}>
             בטל את הטיוטה
           </button>
         </p>
@@ -2070,7 +2069,7 @@ const { program_schedule: _ownedByEditor, ...rest } = settings
 
 - [ ] **Step 4: Check one school's teacher-LMS score and each team's pace and scope by hand** against the progress banner's "לפי נבחרת" view for that school, and report the numbers to the user.
 
-- [ ] **Step 5: Update docs.** In `docs/ARCHITECTURE.md` add: routes `/schools/visit` and `/compare`; a `school_visits` table row (owner full access; raw answers only, scores computed in `lib/schoolScores.js`; `team_id` null = all of the teacher's teams, `contact_id` null = school-level equipment row); `settings.program_schedule`; the team `id` inside `custom_fields.teams`; the new shared modules; and `node --test test/`. Add one row to the feature log in `docs/README.md`.
+- [ ] **Step 5: Update docs.** In `docs/ARCHITECTURE.md` add: routes `/schools/visit` and `/compare`; a `school_visits` table row (owner full access; raw answers only, scores computed in `lib/schoolScores.js`; `team_id` null = all of the teacher's teams, `contact_id` null = school-level equipment row); `settings.program_schedule`; the team `id` inside `custom_fields.teams`; the new shared modules; and `node --test test/*.test.mjs`. Add one row to the feature log in `docs/README.md`.
 
 - [ ] **Step 6: Commit** both docs — `docs: school visit template and radar`. Then send the user the local link and a short Hebrew checklist. Do not push.
 

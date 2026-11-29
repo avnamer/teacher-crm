@@ -137,3 +137,16 @@ test('averages skip missing values; stale after 42 days', () => {
   assert.equal(isStale('2026-10-18', '2026-11-29'), false)
   assert.equal(isStale('2026-10-17', '2026-11-29'), true)
 })
+
+test('a future target in the middle of the stages does not hide a later late stage', () => {
+  const outOfOrder = resolveSchedule({ 1: { stages: { brief: '2026-12-10' } } })
+  assert.equal(scheduleScore(outOfOrder, { 1: { research: 'in_progress' } }, '2026-11-29'), 4)
+})
+
+test('student teams: a unit at position 0 counts as behind when nothing was reached', () => {
+  const s = resolveSchedule({ 1: { units: { 0: '2026-11-01', 1: '2026-12-01' } } })
+  const rows = [0, 1].map(position =>
+    lmsRow('students', CH1, `יחידה ${position}`, position, 0, { team: 1, teacher_name: 'דנה' }))
+  const [team] = studentTeamScores(rows, [dana], SCHOOL, s, '2026-11-29').teams
+  assert.deepEqual([team.pace, team.status, team.unitsBehind], [4, 'late', 1])
+})

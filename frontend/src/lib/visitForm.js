@@ -11,39 +11,64 @@ export const ALL = 'all'
 export const emptyForm = () => ({ answers: {}, stages: {}, note: '' })
 export const isMulti = units => units.length > 1
 
-const copy = value => JSON.parse(JSON.stringify(value))
-const formFrom = record => ({ answers: { ...record.answers }, stages: copy(record.stages || {}), note: record.note || '' })
+export const formUnits = (units, formKey) => (formKey === ALL ? units : units.filter(u => u.teamId === formKey))
+const teamIdsOf = (units, formKey) => formUnits(units, formKey).map(u => u.teamId)
+const hasTeam = (teacher, teamId) => teamId === null || teacher.units.some(u => u.teamId === teamId)
 
-function teacherState(teacher, dayRecords) {
-  const mine = dayRecords.filter(r => r.contact_id === teacher.id)
+const hasContent = form =>
+  Object.keys(form.answers).length > 0 || Object.values(form.stages).some(s => Object.keys(s).length > 0) || form.note.trim() !== ''
+
+const copy = value => JSON.parse(JSON.stringify(value))
+
+/** A saved record as a form. 'done' stages already closed earlier are left out: they show as carried. */
+function formFrom(record, closed) {
+  const stages = {}
+  for (const [challenge, own] of Object.entries(record.stages || {})) {
+    const kept = Object.entries(own).filter(([key, value]) => !(value === 'done' && closed[challenge]?.[key]))
+    if (kept.length) stages[challenge] = Object.fromEntries(kept)
+  }
+  return { answers: { ...record.answers }, stages, note: record.note || '' }
+}
+
+function teacherState(teacher, dayRecords, prior) {
+  // Records of teams that no longer exist are history; the form ignores them.
+  const mine = dayRecords.filter(r => r.contact_id === teacher.id && hasTeam(teacher, r.team_id))
+  const load = (record, formKey) => formFrom(record, closedStages(prior, teacher.id, teamIdsOf(teacher.units, formKey)))
   const multi = isMulti(teacher.units)
   if (!mine.length) return { differ: multi ? null : false, forms: multi ? {} : { [ALL]: emptyForm() }, opening: {} }
   const opening = Object.assign({}, ...mine.map(r => r.opening || {}))
   const combined = mine.find(r => r.team_id === null)
-  if (combined || !multi) return { differ: false, forms: { [ALL]: formFrom(combined || mine[0]) }, opening }
+  if (combined || !multi) {
+    const record = combined || mine.find(r => r.team_id === teacher.units[0].teamId)
+    return { differ: false, forms: { [ALL]: load(record, ALL) }, opening }
+  }
   const forms = Object.fromEntries(teacher.units.map(u => {
     const record = mine.find(r => r.team_id === u.teamId)
-    return [u.teamId, record ? formFrom(record) : emptyForm()]
+    return [u.teamId, record ? load(record, u.teamId) : emptyForm()]
   }))
   return { differ: true, forms, opening }
 }
 
-/** `dayRecords` = records already saved for this school on the visit date (empty for a new visit). */
-export function initialModel(teachers, dayRecords) {
+/**
+ * `dayRecords` = records already saved for this school on the visit date (empty for a new visit);
+ * `prior` = the school's records from before that date.
+ */
+export function initialModel(teachers, dayRecords, prior = []) {
   return {
-    teachers: Object.fromEntries(teachers.map(t => [t.id, teacherState(t, dayRecords)])),
+    teachers: Object.fromEntries(teachers.map(t => [t.id, teacherState(t, dayRecords, prior)])),
     equipment: { ...(dayRecords.find(r => r.contact_id === null)?.answers || {}) },
   }
 }
 
-/** Answers "are the teams materially different?". true -> false keeps only the first team's form. */
+/** Answers "are the teams materially different?". true -> false keeps only the first filled team form. */
 export function setDiffer(state, units, differ) {
   if (state.differ === differ) return state
   if (differ) {
     const base = state.forms[ALL] || emptyForm()
     return { ...state, differ, forms: Object.fromEntries(units.map(u => [u.teamId, copy(base)])) }
   }
-  const base = state.forms[units[0].teamId] || state.forms[ALL] || emptyForm()
+  const filled = units.map(u => state.forms[u.teamId]).find(f => f && hasContent(f))
+  const base = filled || state.forms[units[0].teamId] || state.forms[ALL] || emptyForm()
   return { ...state, differ, forms: { [ALL]: copy(base) } }
 }
 
@@ -67,22 +92,16 @@ export function closedStages(prior, contactId, teamIds) {
   return closed
 }
 
-/** The last answer of each unit, collapsed to one entry when they are all equal. */
+/** The last answer of each unit, collapsed to one entry when every unit answered the same. */
 export function previousAnswers(prior, units, get) {
   const found = []
   for (const unit of units) {
     const record = newestFirst(prior.filter(r => appliesTo(r, unit.contactId, unit.teamId))).find(r => get(r) !== undefined)
     if (record) found.push({ label: unit.label, value: get(record) })
   }
-  if (found.length && found.every(f => f.value === found[0].value)) return [{ label: '', value: found[0].value }]
+  if (found.length && found.length === units.length && found.every(f => f.value === found[0].value)) return [{ label: '', value: found[0].value }]
   return found
 }
-
-export const formUnits = (units, formKey) => (formKey === ALL ? units : units.filter(u => u.teamId === formKey))
-const teamIdsOf = (units, formKey) => formUnits(units, formKey).map(u => u.teamId)
-
-const hasContent = form =>
-  Object.keys(form.answers).length > 0 || Object.values(form.stages).some(s => Object.keys(s).length > 0) || form.note.trim() !== ''
 
 export function isTouched(state, units) {
   return (isMulti(units) && state.differ !== null) ||
@@ -135,8 +154,13 @@ export function toRecords({ model, teachers, prior, school, date }) {
   const rows = []
   for (const t of teachers) {
     const state = model.teachers[t.id]
-    if (state.differ === null || !isTouched(state, t.units)) continue
-    Object.entries(state.forms).forEach(([formKey, form], i) => {
+    if (state.differ === null) continue
+    // Only forms with content are saved; opening ticks alone go on the first form's row so they are not lost.
+    const forms = Object.entries(state.forms)
+    const filled = forms.filter(([, form]) => hasContent(form))
+    const opened = Object.values(state.opening).some(Boolean)
+    const written = filled.length ? filled : opened ? forms.slice(0, 1) : []
+    written.forEach(([formKey, form], i) => {
       rows.push({
         school, contact_id: t.id, team_id: formKey === ALL ? null : formKey, visit_date: date,
         answers: form.answers,
@@ -150,4 +174,18 @@ export function toRecords({ model, teachers, prior, school, date }) {
     rows.push({ school, contact_id: null, team_id: null, visit_date: date, answers: model.equipment, stages: {}, opening: {}, note: null })
   }
   return rows
+}
+
+/**
+ * Ids of the day's rows to delete after a save: those the save did not write, among the school-level row and the
+ * rows of the covered teachers' current teams. Rows of deleted teams (and of other teachers) stay as history.
+ * `dayRows` = [{ id, contact_id, team_id }]; `teachers` = the teachers the form covered, with their units.
+ */
+export function staleRecordIds(dayRows, savedIds, teachers) {
+  return dayRows.filter(r => {
+    if (savedIds.includes(r.id)) return false
+    if (r.contact_id === null) return true
+    const teacher = teachers.find(t => t.id === r.contact_id)
+    return Boolean(teacher) && hasTeam(teacher, r.team_id)
+  }).map(r => r.id)
 }

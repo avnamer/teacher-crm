@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { resolveSchedule } from '../src/lib/programSchedule.js'
 import { teacherUnits } from '../src/lib/schoolScores.js'
 import {
-  initialModel, setDiffer, closedStages, previousAnswers, completeness, toRecords,
+  initialModel, setDiffer, closedStages, previousAnswers, completeness, toRecords, staleRecordIds,
 } from '../src/lib/visitForm.js'
 
 const schedule = resolveSchedule()
@@ -73,6 +73,7 @@ test('records: untouched teachers are skipped, closed stages carried, opening on
   m.teachers.d = setDiffer(m.teachers.d, list[0].units, true)
   m.teachers.d.opening.open_install = true
   m.teachers.d.forms.t1.stages = { 1: { research: 'in_progress' } }
+  m.teachers.d.forms.t2.answers.atmosphere = 5
   m.equipment.equipment_care = 'yes'
   const rows = toRecords({ model: m, teachers: list, prior: [rec({ stages: { 1: { brief: 'done' } } })], school: SCHOOL, date })
   assert.deepEqual(rows.map(r => [r.contact_id, r.team_id]), [['d', 't1'], ['d', 't2'], [null, null]])
@@ -87,4 +88,75 @@ test('editing: a saved day loads back into the same shape', () => {
   assert.equal(m.teachers.d.differ, true)
   assert.equal(m.teachers.d.forms.t2.answers.atmosphere, 2)
   assert.deepEqual(m.equipment, { equipment_care: 'no' })
+})
+
+test('records of deleted teams are ignored when a saved day is loaded', () => {
+  const gone = rec({ team_id: 'old', answers: { atmosphere: 1 }, opening: { open_install: true } })
+  const m = initialModel(list, [gone])
+  assert.deepEqual(m.teachers.d, initialModel(list, []).teachers.d)
+  const single = [{ id: 'd', name: 'דנה', units: [list[0].units[1]] }]
+  const day = [gone, rec({ team_id: 't2', answers: { atmosphere: 8 } })]
+  assert.equal(initialModel(single, day).teachers.d.forms.all.answers.atmosphere, 8)
+  assert.deepEqual(initialModel(single, [gone]).teachers.d, { differ: false, forms: { all: { answers: {}, stages: {}, note: '' } }, opening: {} })
+})
+
+test('stale rows: replaced rows are deleted, history of deleted teams and other teachers is kept', () => {
+  const row = (id, contact_id, team_id) => ({ id, contact_id, team_id })
+  const day = [
+    row(1, 'd', null), row(2, 'd', 't1'), row(3, 'd', 't2'), row(4, 'd', 'old'),
+    row(5, 'r', null), row(6, 'other', null), row(7, null, null), row(8, 'r', 'old'),
+  ]
+  assert.deepEqual(staleRecordIds(day, [2], list), [1, 3, 5, 7])
+  assert.deepEqual(staleRecordIds(day, [1, 2, 3, 5, 7], list), [])
+})
+
+test('loading a saved day: carried done stages show as closed and are merged again on save', () => {
+  const prior = [rec({ stages: { 1: { brief: 'done' }, 2: { brief: 'done' } } })]
+  const day = [rec({ visit_date: date, answers: { atmosphere: 5 }, stages: { 1: { brief: 'done', research: 'done' }, 2: { brief: 'done' } } })]
+  const m = initialModel(list, day, prior)
+  assert.deepEqual(m.teachers.d.forms.all.stages, { 1: { research: 'done' } })
+  const [row] = toRecords({ model: m, teachers: list, prior, school: SCHOOL, date })
+  assert.deepEqual(row.stages, day[0].stages)
+  // without the earlier visit the same stage is the day's own answer
+  assert.deepEqual(initialModel(list, day, []).teachers.d.forms.all.stages, day[0].stages)
+  const reopened = [rec({ visit_date: date, stages: { 1: { brief: 'in_progress' } } })]
+  assert.deepEqual(initialModel(list, reopened, prior).teachers.d.forms.all.stages, { 1: { brief: 'in_progress' } })
+})
+
+test('loading separate forms: a stage is stripped only if closed for that team', () => {
+  const prior = [rec({ team_id: 't1', stages: { 1: { brief: 'done' } } })]
+  const day = ['t1', 't2'].map(team_id => rec({ team_id, visit_date: date, stages: { 1: { brief: 'done' } } }))
+  const m = initialModel(list, day, prior)
+  assert.deepEqual(m.teachers.d.forms.t1.stages, {})
+  assert.deepEqual(m.teachers.d.forms.t2.stages, { 1: { brief: 'done' } })
+})
+
+test('records: answering only the differ question saves nothing', () => {
+  const save = m => toRecords({ model: m, teachers: list, prior: [], school: SCHOOL, date })
+  for (const differ of [true, false]) {
+    const m = initialModel(list, [])
+    m.teachers.d = setDiffer(m.teachers.d, list[0].units, differ)
+    assert.deepEqual(save(m), [])
+  }
+})
+
+test('records: empty team forms are skipped and opening goes on the first written row', () => {
+  const m = initialModel(list, [])
+  m.teachers.d = setDiffer(m.teachers.d, list[0].units, true)
+  m.teachers.d.opening.open_install = true
+  const save = () => toRecords({ model: m, teachers: list, prior: [], school: SCHOOL, date })
+  assert.deepEqual(save().map(r => [r.team_id, r.opening]), [['t1', { open_install: true }]])
+  m.teachers.d.forms.t2.note = 'הערה'
+  assert.deepEqual(save().map(r => [r.team_id, r.opening]), [['t2', { open_install: true }]])
+})
+
+test('previous answers: stay labelled when only some teams have an answer', () => {
+  const partial = [rec({ team_id: 't1', answers: { atmosphere: 6 } })]
+  assert.deepEqual(previousAnswers(partial, list[0].units, r => r.answers.atmosphere), [{ label: list[0].units[0].label, value: 6 }])
+})
+
+test('separate -> combined keeps the first team form that has content', () => {
+  const s = setDiffer(initialModel(list, []).teachers.d, list[0].units, true)
+  s.forms.t2.answers.atmosphere = 3
+  assert.equal(setDiffer(s, list[0].units, false).forms.all.answers.atmosphere, 3)
 })

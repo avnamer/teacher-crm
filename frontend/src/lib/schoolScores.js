@@ -29,7 +29,7 @@ export function scheduleScore(schedule, stages, date) {
   const statuses = stages?.[challenge.number] || {}
   for (const { key } of STAGES) {
     const target = challenge.stages[key]
-    if (target >= date) break
+    if (target >= date) continue // date overrides can be out of order
     if (statuses[key] === 'done') continue
     if (!statuses[key]) return null
     return Math.max(0, 10 - 2 * Math.floor(studyDaysBetween(target, date) / 7))
@@ -158,7 +158,8 @@ export function studentTeamScores(rows, teachers, school, schedule, date) {
     const shares = {}
     for (const r of challengeUnitRows(team.rows, due.number)) shares[r.position] = Math.min(1, r.entered / team.students)
     // The furthest unit reached decides the pace; a skipped earlier unit only lowers the scope.
-    const reached = Math.max(0, ...Object.keys(shares).map(Number).filter(p => shares[p] >= PACE_RATIO))
+    // -1 = nothing reached (a unit can be at position 0).
+    const reached = Math.max(-1, ...Object.keys(shares).map(Number).filter(p => shares[p] >= PACE_RATIO))
     const behind = due.positions.filter(p => p > reached)
     const weeks = behind.length ? Math.floor(studyDaysBetween(targets[behind[0]], day) / 7) : 0
     return {
@@ -168,7 +169,7 @@ export function studentTeamScores(rows, teachers, school, schedule, date) {
       students: team.students,
       pace: Math.max(0, 10 - 2 * weeks),
       scope: round1(10 * mean(due.positions.map(p => Math.min(1, (shares[p] || 0) / SCOPE_RATIO)))),
-      status: behind.length ? 'late' : reached > 0 && targets[reached] >= day ? 'ahead' : 'on_time',
+      status: behind.length ? 'late' : reached > -1 && targets[reached] >= day ? 'ahead' : 'on_time',
       unitsBehind: behind.length,
     }
   })

@@ -1,0 +1,58 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  studyDaysBetween, resolveSchedule, currentChallenge, dueStageChallenge, unitDueDates, shownChallenges, addDays,
+} from '../src/lib/programSchedule.js'
+
+const schedule = resolveSchedule()
+
+test('study days skip holidays', () => {
+  assert.equal(studyDaysBetween('2026-11-07', '2026-11-29'), 22)
+  assert.equal(studyDaysBetween('2026-12-05', '2026-12-20'), 8) // 15 days minus Hanukkah (7)
+  assert.equal(studyDaysBetween('2026-11-29', '2026-11-28'), 0)
+})
+
+test('addDays crosses months', () => {
+  assert.equal(addDays('2026-10-31', 1), '2026-11-01')
+  assert.equal(addDays('2026-11-01', -1), '2026-10-31')
+})
+
+test('challenge 1 uses the fixed stage dates', () => {
+  assert.deepEqual(schedule[0].stages, {
+    brief: '2026-10-31', research: '2026-11-07', sketch: '2026-11-14',
+    model: '2026-11-28', print: '2026-12-19', present: '2026-12-26',
+  })
+})
+
+test('challenges 2-4 get six increasing computed dates ending on the group deadline', () => {
+  for (const c of schedule.slice(1)) {
+    const dates = Object.values(c.stages)
+    assert.equal(dates.length, 6)
+    assert.deepEqual(dates, [...dates].sort())
+    assert.equal(dates[5], c.groupDeadline)
+    assert.ok(dates[0] > c.publish)
+  }
+})
+
+test('overrides replace single dates', () => {
+  const s = resolveSchedule({ 1: { stages: { model: '2026-12-01' }, units: { 2: '2026-11-03' } } })
+  assert.equal(s[0].stages.model, '2026-12-01')
+  assert.equal(s[0].stages.brief, '2026-10-31')
+  assert.equal(unitDueDates(s[0], [1, 2, 3])[2], '2026-11-03')
+})
+
+test('unit dates end on the student deadline', () => {
+  const due = unitDueDates(schedule[0], [1, 2, 3, 4, 5, 6])
+  assert.equal(due[6], '2026-12-20')
+  assert.ok(due[1] < due[2])
+})
+
+test('current and due challenge', () => {
+  assert.equal(currentChallenge(schedule, '2026-10-01'), null)
+  assert.equal(currentChallenge(schedule, '2026-11-29').number, 1)
+  assert.equal(dueStageChallenge(schedule, '2026-10-28'), null)
+  // challenge 2 is published but nothing in it is due yet
+  assert.equal(dueStageChallenge(schedule, '2026-12-28').number, 1)
+  assert.deepEqual(shownChallenges(schedule, '2026-12-28').map(c => c.number), [1, 2])
+  assert.deepEqual(shownChallenges(schedule, '2026-11-29').map(c => c.number), [1])
+})

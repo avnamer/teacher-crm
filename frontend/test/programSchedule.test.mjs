@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   studyDaysBetween, resolveSchedule, currentChallenge, dueStageChallenge, unitDueDates, shownChallenges, addDays,
+  applyScheduleEdits,
 } from '../src/lib/programSchedule.js'
 
 const schedule = resolveSchedule()
@@ -55,4 +56,16 @@ test('current and due challenge', () => {
   assert.equal(dueStageChallenge(schedule, '2026-12-28').number, 1)
   assert.deepEqual(shownChallenges(schedule, '2026-12-28').map(c => c.number), [1, 2])
   assert.deepEqual(shownChallenges(schedule, '2026-11-29').map(c => c.number), [1])
+})
+
+test('schedule edits change only what was edited, and null returns a date to its default', () => {
+  const stored = { 1: { stages: { brief: '2026-11-01', model: '2026-12-01' } }, 2: { units: { 3: '2027-01-10' } } }
+  const copy = structuredClone(stored)
+  assert.deepEqual(applyScheduleEdits(stored, {}), stored)
+  assert.deepEqual(
+    applyScheduleEdits(stored, { 1: { stages: { brief: null, print: '2026-12-22' } }, 3: { units: { 1: '2027-02-20' } } }),
+    { 1: { stages: { model: '2026-12-01', print: '2026-12-22' } }, 2: { units: { 3: '2027-01-10' } }, 3: { units: { 1: '2027-02-20' } } },
+  )
+  assert.deepEqual(applyScheduleEdits(stored, { 2: { units: { 3: null } }, 4: { stages: { brief: null } } }), { 1: stored[1] })
+  assert.deepEqual(stored, copy)
 })

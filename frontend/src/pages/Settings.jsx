@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase.js'
 import ImportCSVModal from '../components/ImportCSVModal.jsx'
+import ProgramScheduleEditor from '../components/ProgramScheduleEditor.jsx'
 
 const DAY_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
 
@@ -35,9 +36,11 @@ export default function Settings() {
     setSaving(true)
     setSaved(false)
     try {
+      // program_schedule is saved by ProgramScheduleEditor; sending the loaded copy back would undo it.
+      const { program_schedule: _ownedByEditor, ...rest } = settings
       const { error } = await supabase
         .from('settings')
-        .update(settings)
+        .update(rest)
         .eq('id', 'global')
       if (error) throw error
       setSaved(true)
@@ -185,6 +188,12 @@ export default function Settings() {
             </p>
           </div>
         </div>
+      </div>
+
+      {/* Program target dates (saves itself) */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+        <h2 className="text-lg font-semibold text-gray-800 mb-4">לוח זמנים של התוכנית</h2>
+        <ProgramScheduleEditor />
       </div>
 
       {/* Import contacts */}

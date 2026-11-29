@@ -9,6 +9,7 @@ const isMissing = error => ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(e
 const MIGRATION_HINT = 'הטבלה school_visits עדיין לא קיימת — הרץ את בלוק ה-SQL האחרון מ-supabase-setup.sql'
 const GRANT_HINT = 'אין הרשאה לטבלה school_visits — הרץ ב-SQL Editor את שורות ה-GRANT של school_visits מ-supabase-setup.sql ' +
   '(אם כבר הרצת, בדוק שהתחברת עם החשבון של בעל המערכת)'
+const SCHEDULE_HINT = 'העמודה program_schedule עדיין לא קיימת — הרץ את בלוק ה-SQL האחרון מ-supabase-setup.sql'
 const DAY_CHANGED = 'היום הזה נשמר ממקום אחר מאז שהטופס נטען, ולכן לא נשמר כלום. צריך לטעון את הדף מחדש.'
 
 /** A school_visits error, with a clear message for the setup problems. */
@@ -50,8 +51,10 @@ export async function loadScheduleOverrides() {
 }
 
 export async function saveScheduleOverrides(overrides) {
-  const { error } = await supabase.from('settings').update({ program_schedule: overrides }).eq('id', 'global')
-  if (error) throw error
+  const { data, error } = await supabase.from('settings').update({ program_schedule: overrides }).eq('id', 'global').select('id')
+  if (error) throw isMissing(error) ? new Error(SCHEDULE_HINT, { cause: error }) : error
+  // An update that matched no row (e.g. blocked by the row policy) is not an error by itself.
+  if (!data.length) throw new Error('התאריכים לא נשמרו — שורת ההגדרות לא עודכנה')
 }
 
 // A table that was never imported into is "no data", not an error.

@@ -71,6 +71,24 @@ export function resolveSchedule(overrides) {
   })
 }
 
+/**
+ * A new overrides object: `overrides` with `edits` (same shape) applied. A null date removes that override.
+ * Dates that are not in `edits` stay as they are.
+ */
+export function applyScheduleEdits(overrides, edits) {
+  const out = structuredClone(overrides || {})
+  for (const [number, kinds] of Object.entries(edits)) {
+    for (const [kind, dates] of Object.entries(kinds)) {
+      const merged = { ...out[number]?.[kind], ...dates }
+      for (const key of Object.keys(merged)) if (merged[key] === null) delete merged[key]
+      out[number] = { ...out[number], [kind]: merged }
+      if (!Object.keys(merged).length) delete out[number][kind]
+    }
+    if (out[number] && !Object.keys(out[number]).length) delete out[number]
+  }
+  return out
+}
+
 export function currentChallenge(schedule, date) {
   return schedule.filter(c => c.publish <= date).pop() || null
 }

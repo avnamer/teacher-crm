@@ -8,6 +8,7 @@ import { loadMondayDay, MONDAY_STATUSES } from '../lib/mondayDays.js'
 import { loadSchoolProgress, loadTeamProgress, buildProgress } from '../lib/schoolProgress.js'
 import { RoleColumn } from '../components/ProgressBars.jsx'
 import TeamProgress from '../components/TeamProgress.jsx'
+import SchoolScoreCard from '../components/SchoolScoreCard.jsx'
 import { loadSchoolLocation, saveSchoolLocation, clearSchoolLocation, mapsPinUrl, wazeNavUrl } from '../lib/schoolLocations.js'
 import { allSchools, teacherSchools, teamsInSchool, studentCount, formatTeam } from '../lib/teams.js'
 import {
@@ -126,6 +127,7 @@ export default function Schools() {
       ) : (
         <>
           <ProgressBanner key={`progress-${school}`} school={school} teachers={teachers} />
+          <SchoolScoreCard key={`score-${school}`} school={school} teachers={teachers} contacts={contacts} />
           <TeachersSection school={school} teachers={teachers} />
           <MondayDaySection key={`monday-${school}`} school={school} />
           <LocationSection key={`loc-${school}`} school={school} />

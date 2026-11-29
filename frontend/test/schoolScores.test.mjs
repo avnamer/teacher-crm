@@ -1,0 +1,139 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { resolveSchedule } from '../src/lib/programSchedule.js'
+import {
+  scheduleScore, weightedAverage, teacherUnits, studentTeamScores, teacherLmsScore, schoolScores,
+  previousVisitDate, averageScores, isStale,
+} from '../src/lib/schoolScores.js'
+
+const schedule = resolveSchedule()
+const done = keys => Object.fromEntries(keys.map(k => [k, 'done']))
+const SCHOOL = 'בית ספר א'
+const dana = {
+  id: 'd', name: 'דנה כהן', school: SCHOOL,
+  custom_fields: { teams: [{ id: 't1', students: 10 }, { id: 't2', students: 30 }] },
+}
+const rec = (extra) => ({ school: SCHOOL, contact_id: 'd', team_id: null, visit_date: '2026-11-29', answers: {}, stages: {}, opening: {}, ...extra })
+
+test('on time: modeling one day late is still 10', () => {
+  assert.equal(scheduleScore(schedule, { 1: { ...done(['brief', 'research', 'sketch']), model: 'in_progress' } }, '2026-11-29'), 10)
+})
+
+test('still in research on 29.11 is three weeks late = 4', () => {
+  assert.equal(scheduleScore(schedule, { 1: { brief: 'done', research: 'in_progress' } }, '2026-11-29'), 4)
+})
+
+test('score never drops below 0', () => {
+  assert.equal(scheduleScore(schedule, { 1: { brief: 'not_started' } }, '2027-01-02'), 0)
+})
+
+test('a due stage that was not asked gives no score', () => {
+  assert.equal(scheduleScore(schedule, { 1: { brief: 'done' } }, '2026-11-29'), null)
+  assert.equal(scheduleScore(schedule, {}, '2026-11-29'), null)
+})
+
+test('a new challenge with nothing due keeps the previous delay', () => {
+  const stages = { 1: { ...done(['brief', 'research', 'sketch', 'model', 'print']), present: 'in_progress' } }
+  assert.equal(scheduleScore(schedule, stages, '2026-12-28'), 10)
+  assert.equal(scheduleScore(schedule, { 1: { brief: 'done', research: 'in_progress' } }, '2026-12-28'), 0)
+})
+
+test('before anything is due: 10 only if something was asked', () => {
+  assert.equal(scheduleScore(schedule, { 1: { brief: 'in_progress' } }, '2026-10-28'), 10)
+  assert.equal(scheduleScore(schedule, {}, '2026-10-28'), null)
+  assert.equal(scheduleScore(schedule, {}, '2026-10-01'), null)
+})
+
+test('weights: unknown weight gets the average of the known ones', () => {
+  assert.equal(weightedAverage([{ value: 10, weight: 30 }, { value: 0, weight: 10 }]), 7.5)
+  assert.equal(weightedAverage([{ value: 10, weight: 20 }, { value: 4, weight: 0 }]), 7)
+  assert.equal(weightedAverage([{ value: 8, weight: 0 }, { value: 4, weight: 0 }]), 6)
+  assert.equal(weightedAverage([]), null)
+})
+
+test('teacher units: one per team, or one for a teacher without teams', () => {
+  assert.deepEqual(teacherUnits(dana, SCHOOL).map(u => [u.teamId, u.students]), [['t1', 10], ['t2', 30]])
+  assert.deepEqual(teacherUnits({ id: 'x', school: SCHOOL }, SCHOOL).map(u => [u.teamId, u.students]), [[null, 0]])
+})
+
+test('school score weights teams by students; separate team records', () => {
+  const visits = [
+    rec({ team_id: 't1', answers: { atmosphere: 2 } }),
+    rec({ team_id: 't2', answers: { atmosphere: 10, creation_models: 6 } }),
+  ]
+  const s = schoolScores({ school: SCHOOL, teachers: [dana], visits, teamRows: [], schedule, date: '2026-11-29' })
+  assert.equal(s.atmosphere.value, 8)
+  assert.equal(s.creation.value, 6)
+  assert.equal(s.equipment.value, null)
+  assert.equal(s.studentPace.value, null)
+  assert.equal(s.studentScope.value, null)
+})
+
+test('a combined record applies to all teams, and older data fills axes the newer one lacks', () => {
+  const visits = [
+    rec({ visit_date: '2026-11-01', answers: { creation_models: 4, atmosphere: 4 } }),
+    rec({ answers: { atmosphere: 9 } }),
+    rec({ contact_id: null, answers: { equipment_care: 'yes', equipment_internet: 'partial' } }),
+  ]
+  const s = schoolScores({ school: SCHOOL, teachers: [dana], visits, teamRows: [], schedule, date: '2026-11-29' })
+  assert.equal(s.atmosphere.value, 9)
+  assert.deepEqual(s.creation, { value: 4, date: '2026-11-01' })
+  assert.equal(s.equipment.value, 7.5)
+  assert.equal(previousVisitDate(visits, SCHOOL, '2026-11-29'), '2026-11-28')
+})
+
+const lmsRow = (role, challenge, unit, position, entered, extra = {}) =>
+  ({ school: SCHOOL, role, challenge, unit, position, entered, as_of: '2026-11-25T15:59:00+00:00', ...extra })
+const CH1 = 'אתגר 01 | הטוטם שלנו | מבוא'
+
+// At the 25.11 snapshot only units 1 and 2 are due.
+const unitDates = resolveSchedule({ 1: { units: { 1: '2026-11-01', 2: '2026-11-10', 3: '2026-12-01', 4: '2026-12-02', 5: '2026-12-03', 6: '2026-12-20' } } })
+const studentRows = (team, entered) => entered.map((n, i) =>
+  lmsRow('students', CH1, `יחידה ${i + 1}`, i + 1, n, { team, teacher_name: 'דנה', registered: 99 }))
+
+test('student teams: pace needs 30% in a unit, scope is full at 80%', () => {
+  const rows = [...studentRows(1, [8, 2, 0, 0, 0, 0]), ...studentRows(2, [12, 12, 9, 0, 0, 0])]
+  const r = studentTeamScores(rows, [dana], SCHOOL, unitDates, '2026-11-29')
+  assert.equal(r.date, '2026-11-25')
+  assert.deepEqual(r.teams.map(t => [t.number, t.students, t.pace, t.scope, t.status, t.unitsBehind]), [
+    [1, 10, 6, 6.3, 'late', 1], // unit 2 (due 10.11) only 20%: two full weeks late
+    [2, 30, 10, 5, 'ahead', 0], // exactly 30% in unit 3, which is not due yet
+  ])
+  const s = schoolScores({ school: SCHOOL, teachers: [dana], visits: [], teamRows: rows, schedule: unitDates, date: '2026-11-29' })
+  assert.equal(s.studentPace.value, 9)
+  assert.equal(s.studentScope.value, 5.3)
+})
+
+test('student teams: a skipped unit lowers scope, not pace; LMS count when the CRM has none', () => {
+  const noTeams = { id: 'd', name: 'דנה כהן', school: SCHOOL }
+  const rows = studentRows(1, [0, 40, 0, 0, 0, 0]).map(r => ({ ...r, registered: 50 }))
+  const [team] = studentTeamScores(rows, [noTeams], SCHOOL, unitDates, '2026-11-29').teams
+  assert.deepEqual([team.students, team.pace, team.scope, team.status], [50, 10, 5, 'on_time'])
+})
+
+test('student teams: nothing before the first unit target', () => {
+  assert.deepEqual(studentTeamScores(studentRows(1, [8]), [dana], SCHOOL, schedule, '2026-10-26').teams, [])
+})
+
+test('teacher LMS: due challenge units plus required courses', () => {
+  const s = resolveSchedule({ 1: { units: { 1: '2026-11-01', 2: '2026-12-10' } } })
+  const t = { team: 1, teacher_name: 'דנה' }
+  const rows = [
+    lmsRow('teachers', CH1, 'יחידה 1', 1, 1, t),
+    lmsRow('teachers', CH1, 'יחידה 2', 2, 0, t),
+    lmsRow('teachers', 'מערכי שיעור למורה', 'מערכי שיעור למורה', 0, 1, t),
+    lmsRow('teachers', 'מערכי שיעור למורה', 'מערך שיעור פתיחה', 1, 0, t),
+    lmsRow('teachers', 'תכנים כלליים (ללא קורס)', 'Newsletter', 0, 0, t),
+  ]
+  assert.equal(teacherLmsScore(dana, rows, [dana], s, '2026-11-29').value, 5)
+  assert.equal(teacherLmsScore({ id: 'z', name: 'רון' }, rows, [dana], s, '2026-11-29').value, null)
+})
+
+test('averages skip missing values; stale after 42 days', () => {
+  const a = { schedule: { value: 10 } }
+  const b = { schedule: { value: null } }
+  assert.equal(averageScores([a, b]).schedule.value, 10)
+  assert.equal(averageScores([b]).schedule.value, null)
+  assert.equal(isStale('2026-10-18', '2026-11-29'), false)
+  assert.equal(isStale('2026-10-17', '2026-11-29'), true)
+})

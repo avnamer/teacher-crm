@@ -1,4 +1,5 @@
 import { useState, useEffect, Fragment } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase.js'
 import AddMeetingModal from '../components/AddMeetingModal.jsx'
 import { isMyTeacher, isAdminRow } from '../lib/teachers.js'
@@ -791,6 +792,15 @@ export default function Meetings() {
                                         >
                                           🔀 אחד פגישות מאותו יום
                                         </button>
+                                      )}
+                                      {schoolEntry.school !== 'ללא בית ספר' && (
+                                        <Link
+                                          to={`/schools/visit?school=${encodeURIComponent(schoolEntry.school)}&date=${dateInputValue(meetingGroup.date)}`}
+                                          onClick={e => e.stopPropagation()}
+                                          className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 hover:bg-blue-100"
+                                        >
+                                          📝 שבלונה
+                                        </Link>
                                       )}
                                       <span className="text-xs text-gray-400">
                                         {new Date(meetingGroup.date).toLocaleDateString('he-IL')}

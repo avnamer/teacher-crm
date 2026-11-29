@@ -1,0 +1,397 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { supabase } from '../lib/supabase.js'
+import { isTaskDone } from '../lib/teachers.js'
+import { schoolTeachers } from '../lib/schools.js'
+import { STAGES, shownChallenges, resolveSchedule, israelDate } from '../lib/programSchedule.js'
+import {
+  CREATION_QUESTIONS, ATMOSPHERE_QUESTION, SCALE_HINT, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS,
+  STAGE_STATUSES, OPENING_TASKS, PACE_STATUS,
+} from '../lib/visitQuestions.js'
+import { teacherUnits, newestFirst, studentTeamScores } from '../lib/schoolScores.js'
+import {
+  ALL, isMulti, initialModel, setDiffer, closedStages, previousAnswers, formUnits, completeness, toRecords,
+} from '../lib/visitForm.js'
+import { loadVisits, loadScheduleOverrides, loadTeamRows, ensureTeamIds, saveVisit } from '../lib/visits.js'
+
+// The visit questionnaire ("שבלונת ביקור") of one school on one date. Nothing is pre-selected, so it is
+// clear what was asked this time; the previous answer is shown next to each question.
+
+const draftKey = (school, date) => `visitDraft:${school}:${date}`
+const readDraft = (school, date) => {
+  try { return JSON.parse(localStorage.getItem(draftKey(school, date))) } catch { return null }
+}
+const writeDraft = (school, date, draft) => {
+  try {
+    if (draft) localStorage.setItem(draftKey(school, date), JSON.stringify(draft))
+    else localStorage.removeItem(draftKey(school, date))
+  } catch { /* private mode */ }
+}
+// The teachers and teams a draft was made for. The shape of its forms depends on them.
+const teamsSignature = teachers => JSON.stringify(teachers.map(t => [t.id, t.units.map(u => u.teamId).sort()]).sort())
+const shortDate = iso => `${Number(iso.slice(8))}.${Number(iso.slice(5, 7))}`
+
+export default function SchoolVisit() {
+  const [params, setParams] = useSearchParams()
+  const school = params.get('school') || ''
+  const date = params.get('date') || israelDate()
+  return (
+    <div className="max-w-2xl mx-auto space-y-4">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-2">
+        <Link to={`/schools?school=${encodeURIComponent(school)}`} className="text-sm text-blue-600 hover:underline">→ חזרה לבית הספר</Link>
+        <h1 className="text-2xl font-bold text-gray-800">📝 שבלונת ביקור · {school}</h1>
+        <label className="flex items-center gap-2 text-sm text-gray-600">
+          תאריך הביקור
+          <input type="date" value={date} onChange={e => e.target.value && setParams({ school, date: e.target.value })}
+            className="px-2 py-1 border rounded-lg" />
+        </label>
+      </div>
+      {school ? <VisitForm key={`${school}|${date}`} school={school} date={date} /> : <p className="text-center text-gray-500">לא נבחר בית ספר.</p>}
+    </div>
+  )
+}
+
+async function loadForm(school, date) {
+  const [contactsRes, visits, overrides, teamRows] = await Promise.all([
+    supabase.from('contacts').select('*').order('name'), loadVisits(school), loadScheduleOverrides(), loadTeamRows(),
+  ])
+  if (contactsRes.error) throw contactsRes.error
+  const contacts = []
+  for (const c of schoolTeachers(contactsRes.data, school)) contacts.push(await ensureTeamIds(c, school))
+  const teachers = contacts.map(c => ({ id: c.id, name: c.name, contact: c, units: teacherUnits(c, school) }))
+  const schedule = resolveSchedule(overrides)
+  return {
+    teachers,
+    schedule,
+    lms: studentTeamScores(teamRows.filter(r => r.school === school), contacts, school, schedule, date),
+    prior: visits.filter(v => v.visit_date < date),
+    day: visits.filter(v => v.visit_date === date),
+  }
+}
+
+function VisitForm({ school, date }) {
+  const [data, setData] = useState(null)
+  const [model, setModel] = useState(null)
+  const [restored, setRestored] = useState(false)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [showMissing, setShowMissing] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    loadForm(school, date).then(loaded => {
+      if (cancelled) return
+      const fresh = initialModel(loaded.teachers, loaded.day, loaded.prior)
+      const draft = readDraft(school, date)
+      // A draft made for a different list of teachers or teams is ignored.
+      const usable = draft?.signature === teamsSignature(loaded.teachers)
+      setData(loaded)
+      setModel(usable ? draft.model : fresh)
+      setRestored(usable)
+    }).catch(err => { console.error('Error loading visit form:', err); if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [school, date])
+
+  const progress = useMemo(
+    () => (data && model ? completeness({ model, teachers: data.teachers, prior: data.prior, schedule: data.schedule, date }) : null),
+    [data, model, date]
+  )
+
+  function change(next) {
+    setModel(next)
+    setSaved(false)
+    writeDraft(school, date, { signature: teamsSignature(data.teachers), model: next })
+  }
+  function discardDraft() {
+    writeDraft(school, date, null)
+    setModel(initialModel(data.teachers, data.day, data.prior))
+    setRestored(false)
+  }
+  const changeTeacher = (id, state) => change({ ...model, teachers: { ...model.teachers, [id]: state } })
+
+  async function save() {
+    setSaving(true)
+    setError('')
+    try {
+      const rows = toRecords({ model, teachers: data.teachers, prior: data.prior, school, date })
+      await saveVisit({ school, date, rows, teachers: data.teachers })
+      // The saved rows are now this day's records, e.g. for discarding a draft.
+      setData(current => ({ ...current, day: rows }))
+      writeDraft(school, date, null)
+      setRestored(false)
+      setSaved(true)
+    } catch (err) {
+      console.error('Error saving visit:', err)
+      setError('שגיאה בשמירה: ' + err.message + ' (התשובות נשארו בטופס)')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!data || !model) return error ? <p className="text-red-600 text-center">{error}</p> : <p className="text-gray-500 text-center">טוען...</p>
+  if (!data.teachers.length) return <p className="text-gray-500 text-center">לא נמצאו מורים בבית הספר הזה.</p>
+  const lastEquipment = newestFirst(data.prior.filter(v => v.contact_id === null))
+
+  return (
+    <div className="space-y-4">
+      <div className="sticky top-0 z-10 bg-white rounded-xl shadow border border-blue-200 p-3">
+        <button type="button" onClick={() => setShowMissing(v => !v)} className="w-full flex justify-between text-sm font-medium text-gray-800">
+          <span>ענית על {progress.answered} מתוך {progress.total}</span>
+          <span className="text-blue-600">{progress.missing.length ? `${showMissing ? '▲' : '▼'} מה חסר (${progress.missing.length})` : '✓ הכל נשאל'}</span>
+        </button>
+        <div className="h-1.5 bg-gray-100 rounded mt-2">
+          <div className="h-1.5 bg-blue-600 rounded" style={{ width: `${progress.total ? (100 * progress.answered) / progress.total : 0}%` }} />
+        </div>
+        {showMissing && progress.missing.length > 0 && (
+          <ul className="mt-2 max-h-48 overflow-y-auto text-sm space-y-1">
+            {progress.missing.map(m => (
+              <li key={m.id}>
+                <button type="button" className="text-right text-gray-700 hover:text-blue-600"
+                  onClick={() => { setShowMissing(false); document.getElementById(m.id)?.scrollIntoView({ block: 'center' }) }}>
+                  • {m.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Locked while saving: a successful save drops the draft, so an answer changed meanwhile would be lost. */}
+      <fieldset disabled={saving} className="min-w-0 space-y-4">
+        {restored && (
+          <p className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-800">
+            שוחזרה טיוטה שלא נשמרה.{' '}
+            <button type="button" className="underline" onClick={discardDraft}>
+              בטל את הטיוטה
+            </button>
+          </p>
+        )}
+
+        {data.teachers.map(t => (
+          <TeacherSection key={t.id} teacher={t} state={model.teachers[t.id]} data={data} date={date}
+            onChange={state => changeTeacher(t.id, state)} />
+        ))}
+
+        <Section title="🖨️ תשתית וציוד (פעם אחת לבית הספר)">
+          {EQUIPMENT_QUESTIONS.map(q => {
+            const last = lastEquipment.find(v => v.answers[q.key])
+            return (
+              <Question key={q.key} id={`q-${q.key}`} text={q.text}
+                previous={last ? [{ label: '', value: EQUIPMENT_OPTIONS.find(o => o.value === last.answers[q.key])?.label }] : []}>
+                <Choices options={EQUIPMENT_OPTIONS} value={model.equipment[q.key]}
+                  onPick={value => change({ ...model, equipment: withKey(model.equipment, q.key, value) })} />
+              </Question>
+            )
+          })}
+        </Section>
+      </fieldset>
+
+      <div className="flex items-center gap-3 flex-wrap pb-6">
+        <button type="button" onClick={save} disabled={saving}
+          className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
+          {saving ? 'שומר...' : 'שמור ביקור'}
+        </button>
+        {saved && <span className="text-green-600 text-sm">נשמר בהצלחה!</span>}
+        {error && <span className="text-red-600 text-sm">{error}</span>}
+      </div>
+    </div>
+  )
+}
+
+// Tapping the selected value again clears it, so a wrong tap can go back to "not asked".
+function withKey(object, key, value) {
+  const next = { ...object }
+  if (value === undefined) delete next[key]
+  else next[key] = value
+  return next
+}
+
+function TeacherSection({ teacher, state, data, date, onChange }) {
+  const multi = isMulti(teacher.units)
+  const prior = data.prior.filter(v => v.contact_id === teacher.id)
+
+  function pickDiffer(differ) {
+    if (differ === undefined) return
+    if (state.differ === true && differ === false && !confirm('לעבור לשאלון אחד? התשובות הנפרדות של שאר הנבחרות יימחקו.')) return
+    onChange(setDiffer(state, teacher.units, differ))
+  }
+
+  const openTasks = OPENING_TASKS.filter(task =>
+    !prior.some(v => v.opening?.[task.key]) &&
+    !(task.taskColumnKey && isTaskDone(teacher.contact, { key: task.taskColumnKey })))
+
+  return (
+    <Section title={`👩‍🏫 ${teacher.name}`}>
+      <PaceList teams={data.lms.teams.filter(t => t.teacherId === teacher.id)} date={data.lms.date} />
+      {multi && (
+        <Question id={`q-${teacher.id}-differ`} text="יש הבדלים מהותיים בין הנבחרות?" previous={previousDiffer(prior)}>
+          <Choices options={[{ value: false, label: 'לא, שאלון אחד' }, { value: true, label: 'כן, לכל נבחרת' }]}
+            value={state.differ ?? undefined} onPick={pickDiffer} />
+        </Question>
+      )}
+      {Object.entries(state.forms).map(([formKey, form]) => (
+        <TeamForm key={formKey} teacher={teacher} formKey={formKey} form={form} data={data} date={date}
+          title={formKey === ALL
+            // Teams without unique ids share one form too (isMulti is false then).
+            ? (teacher.units.length > 1 ? 'כל הנבחרות' : teacher.units[0].label)
+            : formUnits(teacher.units, formKey)[0]?.label}
+          onChange={next => onChange({ ...state, forms: { ...state.forms, [formKey]: next } })} />
+      ))}
+      {state.differ !== null && openTasks.length > 0 && (
+        <div>
+          <h4 className="text-sm font-semibold text-gray-700 mb-1">משימות פתיחת השנה שעוד לא נסגרו</h4>
+          {openTasks.map(task => (
+            <label key={task.key} className="flex items-center gap-2 text-sm text-gray-700 py-1">
+              <input type="checkbox" className="w-4 h-4" checked={Boolean(state.opening[task.key])}
+                onChange={e => onChange({ ...state, opening: withKey(state.opening, task.key, e.target.checked || undefined) })} />
+              {task.label}
+            </label>
+          ))}
+        </div>
+      )}
+    </Section>
+  )
+}
+
+// What the LMS says about this teacher's teams, to discuss during the visit. LMS team numbers are not CRM teams.
+function PaceList({ teams, date }) {
+  if (!teams.length) return null
+  return (
+    <ul className="text-sm bg-blue-50 border border-blue-100 rounded-lg p-2 space-y-1">
+      <li className="text-xs text-gray-500">מערכת הלמידה, נכון ל-{shortDate(date)}</li>
+      {teams.map(t => (
+        <li key={t.number} className="text-gray-700">
+          נבחרת {t.number} במערכת: {PACE_STATUS[t.status]}
+          {t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`} · קצב {t.pace} · היקף {t.scope}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function previousDiffer(prior) {
+  const last = newestFirst(prior)[0]
+  if (!last) return []
+  const split = prior.some(v => v.visit_date === last.visit_date && v.team_id !== null)
+  return [{ label: '', value: split ? 'כן' : 'לא' }]
+}
+
+function TeamForm({ teacher, formKey, form, title, data, date, onChange }) {
+  const units = formUnits(teacher.units, formKey)
+  const closed = closedStages(data.prior, teacher.id, units.map(u => u.teamId))
+  const previous = get => previousAnswers(data.prior, units, get)
+  const id = suffix => `q-${teacher.id}-${formKey}-${suffix}`
+
+  function setStage(challenge, key, value) {
+    onChange({ ...form, stages: { ...form.stages, [challenge]: withKey(form.stages[challenge] || {}, key, value) } })
+  }
+  const setAnswer = (key, value) => onChange({ ...form, answers: withKey(form.answers, key, value) })
+  const scale = q => (
+    <Question key={q.key} id={id(q.key)} text={q.text} previous={previous(r => r.answers[q.key])}>
+      <Scale value={form.answers[q.key]} onPick={value => setAnswer(q.key, value)} />
+    </Question>
+  )
+
+  return (
+    <div className="border border-gray-200 rounded-lg p-3 space-y-4">
+      {title && <h3 className="font-semibold text-amber-800">🏆 {title}</h3>}
+
+      {shownChallenges(data.schedule, date).map(challenge => (
+        <div key={challenge.number} className="space-y-2">
+          <h4 className="text-sm font-semibold text-gray-700">איפה אתם בשלבי אתגר {challenge.number} · {challenge.name}?</h4>
+          {STAGES.map(stage => {
+            const own = form.stages[challenge.number]?.[stage.key]
+            const isClosed = closed[challenge.number]?.[stage.key] && !own
+            const target = challenge.stages[stage.key]
+            return (
+              <Question key={stage.key} id={id(`${challenge.number}-${stage.key}`)}
+                text={`${stage.label} · עד ${shortDate(target)}${target < date ? '' : ' (עוד לא הגיע)'}`}
+                previous={isClosed ? [] : previous(r => STAGE_STATUSES.find(s => s.value === r.stages?.[challenge.number]?.[stage.key])?.label)}>
+                {isClosed ? (
+                  <p className="text-sm text-green-700">
+                    ✓ בוצע (מביקור קודם){' '}
+                    <button type="button" className="text-blue-600 underline"
+                      onClick={() => setStage(challenge.number, stage.key, 'in_progress')}>פתח מחדש</button>
+                  </p>
+                ) : (
+                  <Choices options={STAGE_STATUSES} value={own} onPick={value => setStage(challenge.number, stage.key, value)} />
+                )}
+              </Question>
+            )
+          })}
+        </div>
+      ))}
+
+      <div className="space-y-3">
+        <h4 className="text-sm font-semibold text-gray-700">עשייה ויצירה של התלמידים</h4>
+        <p className="text-xs text-gray-500">{SCALE_HINT}</p>
+        {CREATION_QUESTIONS.map(scale)}
+      </div>
+
+      <div className="space-y-3">
+        <h4 className="text-sm font-semibold text-gray-700">אווירה בכיתה</h4>
+        {scale(ATMOSPHERE_QUESTION)}
+      </div>
+
+      <label className="block text-sm text-gray-600">
+        הערה
+        <textarea value={form.note} onChange={e => onChange({ ...form, note: e.target.value })} rows={2}
+          className="w-full mt-1 px-2 py-1 border rounded-lg" />
+      </label>
+    </div>
+  )
+}
+
+function Section({ title, children }) {
+  return (
+    <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-4">
+      <h2 className="text-lg font-semibold text-gray-800">{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+function Question({ id, text, previous, children }) {
+  const shown = previous.filter(p => p.value !== undefined)
+  return (
+    <div id={id} className="space-y-1">
+      <p className="text-sm text-gray-800">{text}</p>
+      {shown.length > 0 && (
+        <p className="text-xs text-gray-400">
+          בביקור הקודם: {shown.map(p => (p.label ? `${p.label}: ${p.value}` : p.value)).join(' · ')}
+        </p>
+      )}
+      {children}
+    </div>
+  )
+}
+
+const choiceClass = on => `rounded-lg border text-sm py-2 ${on ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-gray-300 text-gray-700'}`
+
+function Choices({ options, value, onPick }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map(o => (
+        <button key={String(o.value)} type="button" aria-pressed={value === o.value}
+          onClick={() => onPick(value === o.value ? undefined : o.value)}
+          className={`px-4 ${choiceClass(value === o.value)}`}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Scale({ value, onPick }) {
+  return (
+    <div dir="ltr" className="grid grid-cols-11 gap-1">
+      {Array.from({ length: 11 }, (_, n) => (
+        <button key={n} type="button" aria-pressed={value === n} onClick={() => onPick(value === n ? undefined : n)}
+          className={choiceClass(value === n)}>
+          {n}
+        </button>
+      ))}
+    </div>
+  )
+}

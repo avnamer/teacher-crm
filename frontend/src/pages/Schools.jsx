@@ -228,7 +228,7 @@ function ProgressBanner({ school, teachers }) {
   return (
     <section className="bg-gradient-to-l from-blue-50 to-white rounded-xl shadow-sm border border-blue-200 p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold text-gray-800">🚀 התקדמות בתוכנית: {current.name}</h2>
+        <h2 className="text-lg font-semibold text-gray-800">🚀 התקדמות במערכת למידה: {current.name}</h2>
         <span className="text-xs text-gray-500">הנתונים נשאבו: {formatAsOf(progress.asOf)}</span>
       </div>
       <div className="flex flex-wrap gap-3">

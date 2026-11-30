@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { isAdminRow } from '../lib/teachers.js'
+import { matchTeacher } from '../lib/lmsTeacher.js'
 import {
-  MAX_TEAMS, GRADES, teamsOf, teachesOtherSchool, teamSchool, formatTeam, gradesOf, allSchools, sortGrades,
-  DAYS, PERIODS, planOf, formatPlan, assignTeamIds,
+  MAX_TEAMS, GRADES, teamsOf, teachesOtherSchool, teamSchool, formatTeam, gradesOf, allSchools, sortGrades, teacherSchools,
+  DAYS, PERIODS, planOf, formatPlan, assignTeamIds, lmsTeamOf,
 } from '../lib/teams.js'
 
 // The teacher's teams ("נבחרות") on her page — the only place they're edited (see
@@ -11,6 +12,7 @@ import {
 // contact-details form, and only ever writes custom_fields.teams / teaches_other_school.
 
 const NEW_OPTION = '__new__'
+const LMS_NUMBERS = Array.from({ length: 12 }, (_, i) => i + 1)
 
 // Days × hours 1..8; tapping a cell ticks that hour (a lesson can span several hours).
 function PeriodGrid({ label, plan, onToggle }) {
@@ -56,6 +58,8 @@ export default function TeamsCard({ contact, onSaved }) {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // [{ school, numbers }]: the team numbers the LMS lists under this teacher's name.
+  const [lmsTeams, setLmsTeams] = useState([])
 
   const teams = teamsOf(contact)
   const multiSchool = teachesOtherSchool(contact)
@@ -90,15 +94,32 @@ export default function TeamsCard({ contact, onSaved }) {
       school: (savedMultiSchool && t.school) || '', // '' = the primary school
       schedule: planOf(t.schedule),
       prep: planOf(t.prep),
+      lmsTeam: lmsTeamOf(t) ?? '',
     })))
     setOtherSchool(savedMultiSchool)
     setEditing(true)
+    loadLmsTeams(teacherSchools({ ...contact, custom_fields: saved.custom_fields })).then(setLmsTeams)
     // School options come from every teacher, so a school added on one teacher is
     // offered on the next one with the exact same spelling.
     const { data, error: loadErr } = await supabase.from('contacts').select('school, custom_fields')
     if (loadErr) { console.error('Error loading school options:', loadErr); return }
     const others = (data || []).filter(c => !isAdminRow(c))
     setSchools(allSchools([...others, contact]))
+  }
+
+  // Only a hint next to the number field, so a failure leaves it empty.
+  async function loadLmsTeams(mySchools) {
+    const found = []
+    for (const school of mySchools) {
+      const { data, error: loadErr } = await supabase.from('school_team_progress')
+        .select('team, teacher_name, as_of').eq('school', school).eq('role', 'students')
+        .order('as_of', { ascending: false }).limit(1000)
+      if (loadErr) { console.error('Error loading LMS teams:', loadErr); continue }
+      const mine = data.filter(r => r.as_of === data[0].as_of && matchTeacher(r.teacher_name, [contact]))
+      const numbers = [...new Set(mine.map(r => r.team))].sort((a, b) => a - b)
+      if (numbers.length) found.push({ school, numbers })
+    }
+    return found
   }
 
   function updateRow(i, patch) {
@@ -134,9 +155,12 @@ export default function TeamsCard({ contact, onSaved }) {
     if (rows.some(r => r.students !== '' && (!Number.isInteger(Number(r.students)) || Number(r.students) < 0))) {
       return setError('מספר תלמידים צריך להיות מספר שלם')
     }
+    const chosen = rows.filter(r => r.lmsTeam !== '').map(r => `${(otherSchool && r.school) || contact.school}|${r.lmsTeam}`)
+    if (new Set(chosen).size < chosen.length) return setError('אותו מספר נבחרת בגאיה נבחר לשתי נבחרות')
     const editedTeams = rows.map(r => ({
       grades: r.grades,
       students: r.students === '' ? null : Number(r.students),
+      ...(r.lmsTeam !== '' && { lmsTeam: Number(r.lmsTeam) }),
       // A team in the primary school carries no school of its own — see lib/teams.js.
       ...(Object.keys(r.schedule).length && { schedule: r.schedule }),
       ...(Object.keys(r.prep).length && { prep: r.prep }),
@@ -189,6 +213,7 @@ export default function TeamsCard({ contact, onSaved }) {
               <li key={i}>
                 <span className="inline-block px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-sm text-amber-800">
                   {formatTeam(team)}
+                  {lmsTeamOf(team) && ` · בגאיה: נבחרת ${lmsTeamOf(team)}`}
                   {multiSchool && <span className="text-amber-600"> · {teamSchool(contact, team) || 'ללא בית ספר'}</span>}
                 </span>
                 {formatPlan(team.schedule) && <p className="text-sm text-gray-600 mt-1">📅 {formatPlan(team.schedule)}</p>}
@@ -203,6 +228,12 @@ export default function TeamsCard({ contact, onSaved }) {
             <input type="checkbox" checked={otherSchool} onChange={e => setOtherSchool(e.target.checked)} className="w-4 h-4" />
             {teachesLabel} גם בבית ספר נוסף
           </label>
+
+          {rows.length > 1 && lmsTeams.length > 0 && (
+            <p className="text-xs text-gray-500">
+              בגאיה רשומות על שם המורה: {lmsTeams.map(t => `${t.school}: נבחרות ${t.numbers.join(', ')}`).join(' · ')}
+            </p>
+          )}
 
           {rows.length === 0 && <p className="text-sm text-gray-500">אין נבחרות. אפשר להוסיף עד {MAX_TEAMS}.</p>}
 
@@ -231,6 +262,17 @@ export default function TeamsCard({ contact, onSaved }) {
                   onChange={e => updateRow(i, { students: e.target.value })}
                   className="w-24 px-2 py-1.5 border rounded-lg text-sm" />
               </div>
+              {rows.length > 1 && (
+                <div>
+                  <label className="block text-xs text-gray-500">מספר נבחרת בגאיה</label>
+                  <select value={row.lmsTeam} onChange={e => { setError(''); updateRow(i, { lmsTeam: e.target.value }) }}
+                    aria-label={`מספר נבחרת בגאיה, נבחרת ${i + 1}`}
+                    className="px-2 py-1.5 border rounded-lg text-sm bg-white">
+                    <option value="">לא ידוע</option>
+                    {LMS_NUMBERS.map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+              )}
               {otherSchool && (
                 <div className="flex-1 min-w-[10rem]">
                   <label className="block text-xs text-gray-500">בית ספר</label>

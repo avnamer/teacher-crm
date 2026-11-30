@@ -347,7 +347,7 @@ function PaceList({ teams, date }) {
       <li className="text-xs text-gray-500">מערכת הלמידה, נכון ל-{shortDate(date)}</li>
       {teams.map(t => (
         <li key={t.number} className="text-gray-700">
-          נבחרת {t.number} במערכת: {PACE_STATUS[t.status]}
+          נבחרת {t.number} בגאיה{t.teamName && ` (${t.teamName})`}: {PACE_STATUS[t.status]}
           {t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`} · קצב {t.pace} · היקף {t.scope}
         </li>
       ))}

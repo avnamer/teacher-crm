@@ -56,7 +56,7 @@ copying them into pages:
 - `interactions.js`: interaction types, icons, labels
 - `whatsapp.js`: phone → E.164, template resolution, click-to-chat URL, send driver
 - `adminTasks.js`: the admin's personal tasks ("המשימות שלי" panel on the dashboard) — reads/edits `metadata.action_items` on the `is_admin_row` contact's `interactions` rows; monthly recurring tasks spawn the next occurrence as a new row on mark-done
-- `teams.js`: a teacher's teams ("נבחרות", `custom_fields.teams`) — which school each team belongs to (`teamSchool`), every school a teacher is linked to, grade options, teaching days/hours (`planOf`, `formatPlan`). Edited only in `components/TeamsCard.jsx` on the teacher page
+- `teams.js`: a teacher's teams ("נבחרות", `custom_fields.teams`) — which school each team belongs to (`teamSchool`), every school a teacher is linked to, grade options, teaching days/hours (`planOf`, `formatPlan`), team names for the stars and the questionnaire (`teamNames`: class + study days) and each team's optional LMS number (`lmsTeam`, `lmsTeamOf`). Edited only in `components/TeamsCard.jsx` on the teacher page
 - `schoolLocations.js`: a school's pinned location (`school_locations` row; the pasted Google Maps link is resolved to coordinates by the backend) — used by the monday-trips-sync skill to price drives; the Google Maps and Waze links are built from the saved coordinates
 - `schools.js`: the Schools page's derivations — school teachers, open teacher tasks (meeting copies merged), which admin tasks concern a school (linked teacher, else school/teacher name in the text), which records count as meeting history, short-summary caching
 - `programSchedule.js`: the 3D-track yearly program — challenges, holidays, stage and LMS-unit target dates (defaults + `settings.program_schedule` overrides), study-day math, Israel calendar date
@@ -65,7 +65,7 @@ copying them into pages:
 - `visitForm.js`: the questionnaire's state — who it covers (`visitContacts`), completeness, form → records, which rows a save may delete, stale-form and draft checks
 - `visits.js`: Supabase reads/writes for visits, LMS rows and schedule overrides; `saveVisit` (stale-form check, upsert, then delete leftovers), `ensureTeamIds`
 - `scoreViews.js`: shared by the score card and `/compare` — scores of all my schools, radar series styles (the chart is `components/RadarChart.jsx`, hand-written SVG)
-- `lmsTeacher.js`: matching the LMS's teams to CRM teachers (by name) and students per team
+- `lmsTeacher.js`: matching the LMS's teams to CRM teachers (by name) and students per team. A teacher with several teams is linked only by the `lmsTeam` number chosen on the teacher page (`lmsAssignments`), never by list order; without it those team stars have no pace or scope
 
 `programSchedule.js`, `visitQuestions.js`, `schoolScores.js`, `visitForm.js`, `lmsTeacher.js`, `teams.js` and `teachers.js` are pure and tested with Node's test runner. From `frontend/`: `node --test test/*.test.mjs`. Modules the tests import must not import `lib/supabase.js`.
 

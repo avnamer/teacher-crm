@@ -1,8 +1,8 @@
 // All school-score math. Pure: every score is computed "as of date D" from raw visit records and LMS
 // snapshots; nothing is stored. A score is { value: 0..10 | null, date: 'YYYY-MM-DD' | null };
 // null means "no data" and is never shown as 0.
-import { teamsInSchool, studentCount, formatTeam } from './teams.js'
-import { matchTeacher, crmStudentsPerTeam, plain } from './lmsTeacher.js'
+import { teamsInSchool, studentCount, teamNames } from './teams.js'
+import { matchTeacher, crmStudentsForLms, lmsAssignments, plain } from './lmsTeacher.js'
 import {
   STAGES, addDays, israelDate, studyDaysBetween, currentChallenge, dueStageChallenge, unitDueDates,
 } from './programSchedule.js'
@@ -50,7 +50,8 @@ export function weightedAverage(items) {
 export function teacherUnits(teacher, school) {
   const teams = teamsInSchool(teacher, school)
   if (!teams.length) return [{ contactId: teacher.id, teamId: null, students: 0, label: '' }]
-  return teams.map(t => ({ contactId: teacher.id, teamId: t.id || null, students: studentCount(t), label: formatTeam(t) }))
+  const names = teamNames(teams)
+  return teams.map((t, i) => ({ contactId: teacher.id, teamId: t.id || null, students: studentCount(t), label: names[i] }))
 }
 
 export const appliesTo = (record, contactId, teamId) =>
@@ -141,9 +142,15 @@ function lmsTeams(rows, teachers, school) {
   })
   return teams.map(team => {
     const siblings = teams.filter(t => t.owner === team.owner)
-    const crmCounts = team.teacher ? teamsInSchool(team.teacher, school).map(studentCount) : []
-    const crm = crmStudentsPerTeam(crmCounts, siblings.length)[siblings.indexOf(team)]
-    return { ...team, students: crm ?? team.registered }
+    const crmTeams = team.teacher ? teamsInSchool(team.teacher, school) : []
+    const numbers = siblings.map(t => t.number)
+    const at = siblings.indexOf(team)
+    const crm = crmStudentsForLms(crmTeams, numbers)[at]
+    const crmIndex = lmsAssignments(crmTeams, numbers)[at]
+    return {
+      ...team, students: crm ?? team.registered, crmIndex,
+      teamName: crmIndex === null ? null : teamNames(crmTeams)[crmIndex] ?? null,
+    }
   })
 }
 
@@ -174,6 +181,8 @@ export function studentTeamScores(rows, teachers, school, schedule, date) {
       number: team.number,
       teacherId: team.teacher?.id || null,
       label: team.label,
+      crmIndex: team.crmIndex,
+      teamName: team.teamName,
       students: team.students,
       pace: Math.max(0, 10 - 2 * weeks),
       scope: round1(10 * mean(due.positions.map(p => Math.min(1, (shares[p] || 0) / SCOPE_RATIO)))),
@@ -237,6 +246,46 @@ export function schoolScores({ school, teachers, visits, teamRows, schedule, dat
     atmosphere: visitAxis(own, units, date, atmosphereValue),
     equipment: equipmentScore(own, date),
   }
+}
+
+/**
+ * One star per team: [{ key, teacherId, name, needsLmsNumber, scores }]. Visit answers are the team's own (or the
+ * teacher's shared ones), pace and scope come from the LMS teams linked to it, the teacher's LMS use is the
+ * teacher's, and equipment is the school's. A teacher with no teams in the CRM gets one star.
+ */
+export function teamStarScores({ school, teachers, visits, teamRows, schedule, date }) {
+  const own = visits.filter(v => v.school === school)
+  const myTeamRows = teamRows.filter(r => r.school === school)
+  const students = studentTeamScores(myTeamRows, teachers, school, schedule, date)
+  const equipment = equipmentScore(own, date)
+
+  return teachers.flatMap(teacher => {
+    const crmCount = teamsInSchool(teacher, school).length
+    const teacherLms = teacherLmsScore(teacher, myTeamRows, teachers, schedule, date)
+    const linked = students.teams.filter(t => t.teacherId === teacher.id)
+    return teacherUnits(teacher, school).map((unit, index) => {
+      const mine = crmCount ? linked.filter(t => t.crmIndex === index) : linked
+      const studentAxis = key => ({
+        value: round1(weightedAverage(mine.map(t => ({ value: t[key], weight: t.students })))),
+        date: mine.length ? students.date : null,
+      })
+      return {
+        key: `${teacher.id}:${index}`,
+        teacherId: teacher.id,
+        name: unit.label ? `${teacher.name} · ${unit.label}` : teacher.name,
+        needsLmsNumber: !mine.length && linked.some(t => t.crmIndex === null),
+        scores: {
+          schedule: visitAxis(own, [unit], date, r => scheduleScore(schedule, r.stages, r.visit_date)),
+          studentPace: studentAxis('pace'),
+          studentScope: studentAxis('scope'),
+          teacherLms,
+          creation: visitAxis(own, [unit], date, creationValue),
+          atmosphere: visitAxis(own, [unit], date, atmosphereValue),
+          equipment,
+        },
+      }
+    })
+  })
 }
 
 /** The day before the school's latest visit, or null when there is no earlier visit to compare with. */

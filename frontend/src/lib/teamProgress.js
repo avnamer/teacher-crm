@@ -1,6 +1,6 @@
 import { buildProgress } from './schoolProgress.js'
 import { teamsInSchool, studentCount } from './teams.js'
-import { plain, matchTeacher, crmStudentsPerTeam } from './lmsTeacher.js'
+import { plain, matchTeacher, crmStudentsPerTeam, crmStudentsForLms } from './lmsTeacher.js'
 
 export { matchTeacher, crmStudentsPerTeam }
 
@@ -55,8 +55,9 @@ export function buildTeams(rows, teachers, school) {
   for (const t of teams) byOwner.set(t.owner, [...(byOwner.get(t.owner) || []), t])
 
   for (const own of byOwner.values()) {
-    const crmCounts = own[0].teacher ? teamsInSchool(own[0].teacher, school).map(studentCount) : []
-    const crm = crmStudentsPerTeam(crmCounts, own.length)
+    const crmTeams = own[0].teacher ? teamsInSchool(own[0].teacher, school) : []
+    const crmCounts = crmTeams.map(studentCount)
+    const crm = crmStudentsForLms(crmTeams, own.map(t => t.number))
     const crmTotal = crmCounts.reduce((a, b) => a + b, 0)
     own.forEach((t, i) => {
       t.crmTeacherTotal = crmTotal

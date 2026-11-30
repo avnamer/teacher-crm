@@ -92,6 +92,25 @@ export function formatTeam(team) {
   return `${grade} (${n === 1 ? 'תלמיד אחד' : `${n} תלמידים`})`
 }
 
+/** The team's number in the LMS, as chosen on the teacher's page, or null. */
+export function lmsTeamOf(team) {
+  const n = Number(team?.lmsTeam)
+  return Number.isInteger(n) && n > 0 ? n : null
+}
+
+/**
+ * The name of each of a teacher's teams (without the teacher's name): class and study days.
+ * Teams that would get the same name are also numbered by their place in the list.
+ */
+export function teamNames(teams) {
+  const base = teams.map(team => {
+    const grade = gradesOf(team).join('+')
+    const days = Object.keys(planOf(team?.schedule)).map(Number).sort((a, b) => a - b).map(d => DAYS[d])
+    return `${grade ? `כיתה ${grade}` : 'ללא כיתה'} · ${days.length ? `יום ${days.join(', ')}` : 'ללא יום לימוד'}`
+  })
+  return base.map((name, i) => (base.indexOf(name) === base.lastIndexOf(name) ? name : `${name} · נבחרת ${i + 1}`))
+}
+
 /** Every school name in use — teachers' primary schools and their teams' schools. */
 export function allSchools(contacts) {
   const schools = new Set()

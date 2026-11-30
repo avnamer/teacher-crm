@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import RadarChart from './RadarChart.jsx'
+import TeamStars from './TeamStars.jsx'
 import { AXES, PACE_STATUS } from '../lib/visitQuestions.js'
 import { israelDate } from '../lib/programSchedule.js'
-import { schoolScores, studentTeamScores, previousVisitDate, averageScores, isStale } from '../lib/schoolScores.js'
+import { schoolScores, teamStarScores, studentTeamScores, previousVisitDate, averageScores, isStale } from '../lib/schoolScores.js'
 import { loadScoreData } from '../lib/visits.js'
 import { mySchoolScores, formatDay, SERIES_STYLES } from '../lib/scoreViews.js'
 
@@ -27,6 +28,8 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
     return {
       now: schoolScores({ ...input, date: today }),
       before: previousDate ? schoolScores({ ...input, date: previousDate }) : null,
+      stars: teamStarScores({ ...input, date: today }),
+      starsBefore: previousDate ? teamStarScores({ ...input, date: previousDate }) : null,
       lms: studentTeamScores(data.teamRows.filter(r => r.school === school), teachers, school, data.schedule, today),
       average: averageScores(mySchoolScores(data, contacts, today).map(s => s.scores)),
       days: [...new Set(data.visits.filter(v => v.school === school).map(v => v.visit_date))].sort().reverse(),
@@ -83,13 +86,14 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
               </tbody>
             </table>
           </div>
+          {view.stars.length > 1 && <TeamStars stars={view.stars} before={view.starsBefore} />}
           {view.lms.teams.length > 0 && (
             <div>
               <h3 className="text-sm font-semibold text-gray-700 mb-1">נבחרות במערכת הלמידה · נכון ל-{formatDay(view.lms.date)}</h3>
               <ul className="text-sm divide-y divide-gray-100">
                 {view.lms.teams.map(t => (
                   <li key={t.number} className="py-1 flex flex-wrap gap-x-3 text-gray-700">
-                    <span className="font-medium">נבחרת {t.number} · {t.label}</span>
+                    <span className="font-medium">נבחרת {t.number} בגאיה · {t.label}{t.teamName && ` · ${t.teamName}`}</span>
                     <span>{PACE_STATUS[t.status]}{t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`}</span>
                     <span className="text-gray-500">קצב {t.pace} · היקף {t.scope} · {t.students} תלמידים</span>
                   </li>

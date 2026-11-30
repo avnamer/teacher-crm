@@ -65,6 +65,7 @@ copying them into pages:
 - `visitForm.js`: the questionnaire's state — who it covers (`visitContacts`), completeness, form → records, which rows a save may delete, stale-form and draft checks
 - `visits.js`: Supabase reads/writes for visits, LMS rows and schedule overrides; `saveVisit` (stale-form check, upsert, then delete leftovers), `ensureTeamIds`
 - `scoreViews.js`: shared by the score card and `/compare` — scores of all my schools, radar series styles (the chart is `components/RadarChart.jsx`, hand-written SVG)
+- `csvImport.js`: saving one imported CSV row — an existing contact (matched by phone) keeps its saved `custom_fields` and gender. The backend counterpart is `backend/src/services/whatsappCursor.js`: the sync cursor is written into `custom_fields` only after a successful read
 - `lmsTeacher.js`: matching the LMS's teams to CRM teachers (by name) and students per team. A teacher with several teams is linked only by the `lmsTeam` number chosen on the teacher page (`lmsAssignments`), never by list order; without it those team stars have no pace or scope
 
 `programSchedule.js`, `visitQuestions.js`, `schoolScores.js`, `visitForm.js`, `lmsTeacher.js`, `teams.js` and `teachers.js` are pure and tested with Node's test runner. From `frontend/`: `node --test test/*.test.mjs`. Modules the tests import must not import `lib/supabase.js`.

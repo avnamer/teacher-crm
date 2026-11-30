@@ -86,20 +86,27 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
               </tbody>
             </table>
           </div>
-          {view.stars.length > 1 && <TeamStars stars={view.stars} before={view.starsBefore} />}
-          {view.lms.teams.length > 0 && (
-            <div>
-              <h3 className="text-sm font-semibold text-gray-700 mb-1">נבחרות במערכת הלמידה · נכון ל-{formatDay(view.lms.date)}</h3>
-              <ul className="text-sm divide-y divide-gray-100">
-                {view.lms.teams.map(t => (
-                  <li key={t.number} className="py-1 flex flex-wrap gap-x-3 text-gray-700">
-                    <span className="font-medium">נבחרת {t.number} בגאיה · {t.label}{t.teamName && ` · ${t.teamName}`}</span>
-                    <span>{PACE_STATUS[t.status]}{t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`}</span>
-                    <span className="text-gray-500">קצב {t.pace} · היקף {t.scope} · {t.students} תלמידים</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {(view.stars.length > 1 || view.lms.teams.length > 0) && (
+            <details className="border border-gray-200 rounded-lg">
+              <summary className="cursor-pointer select-none p-3 text-sm font-semibold text-gray-800 hover:bg-gray-50">🏆 מצב הנבחרות</summary>
+              <div className="px-3 pb-3 space-y-4">
+              {view.stars.length > 1 && <TeamStars stars={view.stars} before={view.starsBefore} />}
+              {view.lms.teams.length > 0 && (
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-700 mb-1">נבחרות במערכת הלמידה · נכון ל-{formatDay(view.lms.date)}</h3>
+                  <ul className="text-sm divide-y divide-gray-100">
+                    {view.lms.teams.map(t => (
+                      <li key={t.number} className="py-1 flex flex-wrap gap-x-3 text-gray-700">
+                        <span className="font-medium">נבחרת {t.number} בגאיה · {t.label}{t.teamName && ` · ${t.teamName}`}</span>
+                        <span>{PACE_STATUS[t.status]}{t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`}</span>
+                        <span className="text-gray-500">קצב {t.pace} · היקף {t.scope} · {t.students} תלמידים</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              </div>
+            </details>
           )}
           {view.days.length > 0 && (
             <p className="text-sm text-gray-600">

@@ -76,6 +76,7 @@ async function fetchOwnAdminTasks(adminContactId) {
       next_row_id: item.next_row_id || null,
       created_at: row.created_at,
       source: row.metadata?.source || null,
+      monday_trips_log: !!row.metadata?.monday_trips_log,
       whatsapp_contact_name: row.metadata?.whatsapp_contact_name || null,
       whatsapp_contact_id: row.metadata?.whatsapp_contact_id || null,
     }))

@@ -93,7 +93,7 @@ function TeacherExtras({ team }) {
 }
 
 export default function TeamProgress({ rows, teachers, school, role }) {
-  const { teams, multiTeamTeachers } = useMemo(() => buildTeams(rows, teachers, school), [rows, teachers, school])
+  const { teams } =useMemo(() => buildTeams(rows, teachers, school), [rows, teachers, school])
   const courses = useMemo(() => teamChallengeNames(teams), [teams])
   const [picked, setPicked] = useState('')
   const course = courses.includes(picked) ? picked : courses[0]
@@ -110,14 +110,6 @@ export default function TeamProgress({ rows, teachers, school, role }) {
     data: challengeOf(t.progress, course)?.[role],
     barTotal: t.totals[role],
   }))
-  const totalColumns = multiTeamTeachers.map(m => ({
-    key: m.owner,
-    title: m.label,
-    subtitle: `סה״כ נבחרות ${m.numbers.join(', ')}`,
-    note: `${m.totals.students} תלמידים`,
-    data: challengeOf(m.progress, course)?.students,
-    barTotal: m.totals.students,
-  }))
 
   return (
     <div className="space-y-4">
@@ -128,12 +120,6 @@ export default function TeamProgress({ rows, teachers, school, role }) {
         </select>
       )}
       <UnitsTable columns={columns} />
-      {role === 'students' && totalColumns.length > 0 && (
-        <div className="space-y-2">
-          <h4 className="text-sm font-semibold text-gray-800">סיכום למורה עם כמה נבחרות</h4>
-          <UnitsTable columns={totalColumns} />
-        </div>
-      )}
       {role === 'teachers' && shown.map(t => <TeacherExtras key={t.number} team={t} />)}
       <p className="text-xs text-gray-400">מספר הנבחרת ושם המורה מגיעים ממערכת הלמידה. אצל מורה עם כמה נבחרות, מספרי התלמידים מה-CRM מותאמים לפי הסדר.</p>
     </div>

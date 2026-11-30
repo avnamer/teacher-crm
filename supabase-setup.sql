@@ -512,3 +512,32 @@ CREATE TABLE IF NOT EXISTS school_team_progress (
 );
 ALTER TABLE school_team_progress ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Owner read only" ON school_team_progress FOR SELECT USING (auth.jwt() ->> 'email' = 'avnamer@gmail.com');
+
+-- ─────────────────────────────────────────────────────────────
+-- שבלונת ביקור: תשובות גולמיות לכל נבחרת (team_id ריק = כל הנבחרות של המורה; contact_id ריק = רשומת בית הספר,
+-- תשתית וציוד). הציונים לא נשמרים — האפליקציה מחשבת אותם (frontend/src/lib/schoolScores.js).
+-- (להרצה חד-פעמית ב-SQL Editor)
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS school_visits (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  school TEXT NOT NULL,
+  contact_id UUID REFERENCES contacts(id) ON DELETE CASCADE,
+  team_id TEXT,
+  visit_date DATE NOT NULL,
+  answers JSONB NOT NULL DEFAULT '{}'::jsonb,
+  stages JSONB NOT NULL DEFAULT '{}'::jsonb,
+  opening JSONB NOT NULL DEFAULT '{}'::jsonb,
+  note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT school_visits_key UNIQUE NULLS NOT DISTINCT (school, contact_id, team_id, visit_date)
+);
+-- Supabase לא חושף יותר טבלאות חדשות אוטומטית: בלי ה-GRANT האפליקציה מקבלת שגיאת הרשאה (42501).
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.school_visits TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.school_visits TO service_role; -- סקריפטים עם service key
+ALTER TABLE school_visits ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Owner full access" ON school_visits;
+CREATE POLICY "Owner full access" ON school_visits FOR ALL
+  USING (auth.jwt() ->> 'email' = 'avnamer@gmail.com')
+  WITH CHECK (auth.jwt() ->> 'email' = 'avnamer@gmail.com');
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS program_schedule JSONB;

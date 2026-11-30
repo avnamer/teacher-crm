@@ -449,7 +449,14 @@ export default function Contacts() {
   }
 
   async function saveCell(contact, col, rawValue) {
-    const payload = { custom_fields: { ...(contact.custom_fields || {}), _manual_edit: true } }
+    // Fresh read: the table's copy may be old, and writing it back would undo newer custom_fields (e.g. teams).
+    const { data: fresh, error: loadErr } = await supabase
+      .from('contacts').select('custom_fields').eq('id', contact.id).single()
+    if (loadErr) {
+      alert('שגיאה בשמירה: ' + loadErr.message)
+      return
+    }
+    const payload = { custom_fields: { ...(fresh.custom_fields || {}), _manual_edit: true } }
     if (col.source === 'custom' || col.source === 'task') {
       // For a Monday task column this replaces the legacy 'הוגש'/'לא הוגש' string with a plain
       // boolean — safe because _manual_edit above already opts this contact out of future
@@ -1803,6 +1810,10 @@ function EditContactModal({ contact, onClose, onSaved }) {
     setSaving(true)
     try {
       const { whatsappSync, whatsappGroupAliases, ...coreFields } = form
+      // Fresh read: the table's copy may be old, and writing it back would undo newer custom_fields (e.g. teams).
+      const { data: fresh, error: loadErr } = await supabase
+        .from('contacts').select('custom_fields').eq('id', contact.id).single()
+      if (loadErr) throw loadErr
       const { error } = await supabase
         .from('contacts')
         .update({
@@ -1810,7 +1821,7 @@ function EditContactModal({ contact, onClose, onSaved }) {
           hackathon_date: form.hackathon_date || null,
           birthday: form.birthday || null,
           custom_fields: {
-            ...(contact.custom_fields || {}),
+            ...(fresh.custom_fields || {}),
             _manual_edit: true,
             whatsappSync,
             whatsappGroupAliases,

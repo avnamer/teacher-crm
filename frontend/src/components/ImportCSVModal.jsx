@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase.js'
+import { saveImportedContact } from '../lib/csvImport.js'
 
 const FIELD_MAP = {
   'שם': 'name',
@@ -114,12 +115,7 @@ export default function ImportCSVModal({ onClose, onImported }) {
           continue
         }
 
-        if (!contact.gender) contact.gender = 'male'
-
-        const { error } = await supabase.from('contacts').upsert(contact, {
-          onConflict: 'phone',
-        })
-        if (error) throw error
+        await saveImportedContact(supabase, contact)
       } catch (err) {
         importErrors.push(`שורה ${i + 2}: ${err.message}`)
       }

@@ -28,8 +28,12 @@ RLS is the authoritative gate. Google OAuth *Calendar* tokens live in the privat
 `app_private` table (RLS on, no policy), reachable only by the backend's service key —
 never put secrets in a frontend-readable table.
 
-**Backend** is still unauthenticated (protected by CORS + the Anthropic spend limit);
-requiring a user JWT on the backend endpoints is a tracked follow-up. Don't add new
+**Backend** routes require the owner's Supabase access token (`Authorization: Bearer`,
+added by `backendFetch`; checked by `backend/src/middleware/ownerAuth.js`). A new route
+group needs `requireOwner` in `server.js`. Open without it: `/api/health`;
+`/api/google/auth` and `/callback` (browser navigations — the callback saves tokens only
+for the owner's calendar, `GOOGLE_CALENDAR_EMAIL`); and `/api/whatsapp-sync/*`, which has
+its own `X-Extension-Token`. Backend tests: `cd backend && node --test test/*.test.mjs`. Don't add new
 tables or policies without an owner policy, and don't make any table publicly readable.
 
 ## Frontend (`frontend/`)
@@ -79,7 +83,7 @@ Any write of `contacts.custom_fields` must re-read it right before writing and c
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/health` | Health check |
-| `GET /api/google/auth`, `/callback`, `/status` | Google OAuth; tokens stored in the private `app_private` table |
+| `GET /api/google/auth`, `/callback`, `/status` | Google OAuth; tokens stored in the private `app_private` table (only the owner's calendar can be connected) |
 | `POST /api/google/sync-meetings` | Pull Google Calendar events into the legacy `meetings` table |
 | `POST /api/google/create-event` | Create an event in the user's calendar (voice-log action items) |
 | `POST /api/voice-log/analyze` | Send a transcript to Claude and get back route/teacher/summary/action items/dates, plus meeting_date/destination/distance_km/future_meetings (relative dates resolved against today, Israel time) |

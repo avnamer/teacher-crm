@@ -8,7 +8,10 @@ import { AXES } from '../lib/visitQuestions.js'
 const SIZE = { width: 360, height: 310 }
 const CENTER = { x: 180, y: 156 }
 const RADIUS = 105
-const LABEL_RADIUS = 13.5 // in score units: just outside the outer ring (10)
+// A score of 0 sits on the first ring, not in the centre: points at the centre land on each other and the
+// shape of the star is hard to read. The rings are 0, 2, 4 … 10, evenly spaced.
+const ZERO_RADIUS = RADIUS / 6
+const LABEL_RADIUS = 142 // just outside the outer ring
 const LINE_HEIGHT = 16
 
 /** At most two lines: the first word, then the rest. */
@@ -17,11 +20,13 @@ function labelLines(text) {
   return rest.length ? [first, rest.join(' ')] : [first]
 }
 
-function point(index, value) {
+function polar(index, r) {
   const angle = (Math.PI * 2 * index) / AXES.length - Math.PI / 2
-  const r = (RADIUS * value) / 10
   return [CENTER.x + r * Math.cos(angle), CENTER.y + r * Math.sin(angle)]
 }
+
+/** Where a score of 0..10 is drawn on an axis. */
+const point = (index, value) => polar(index, ZERO_RADIUS + ((RADIUS - ZERO_RADIUS) * value) / 10)
 
 const ring = value => AXES.map((_, i) => point(i, value).join(',')).join(' ')
 
@@ -39,7 +44,7 @@ export default function RadarChart({ series }) {
       <svg viewBox={`0 0 ${SIZE.width} ${SIZE.height}`} className="block w-full max-w-md mx-auto mt-2" role="img"
         aria-label={`כוכב: ${series.map(s => s.label).join(', ')}`}>
         <g fill="none" stroke="#e5e7eb">
-          {[2, 4, 6, 8, 10].map(v => <polygon key={v} points={ring(v)} />)}
+          {[0, 2, 4, 6, 8, 10].map(v => <polygon key={v} points={ring(v)} />)}
           {AXES.map((a, i) => <line key={a.key} x1={CENTER.x} y1={CENTER.y} x2={point(i, 10)[0]} y2={point(i, 10)[1]} />)}
         </g>
         {series.map(s => {
@@ -60,7 +65,7 @@ export default function RadarChart({ series }) {
           )
         })}
         {AXES.map((a, i) => {
-          const [x, y] = point(i, LABEL_RADIUS)
+          const [x, y] = polar(i, LABEL_RADIUS)
           const lines = labelLines(a.short)
           // Under RTL, "start" is the right edge, so labels are simply centred on their anchor point.
           return (

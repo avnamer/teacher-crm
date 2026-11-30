@@ -48,18 +48,28 @@ export function ProgressTrack({ item, total, className = '' }) {
 export const progressText = (item, total) =>
   `${item.entered}${total > 0 ? ` מתוך ${total}` : ''}${item.percent !== null ? ` · ${item.percent}%` : ''}`
 
-export function ProgressBar({ item, total }) {
+/** The mark on the unit the schedule expects students to be on now. `target` = 'YYYY-MM-DD'. */
+export function CurrentUnitMark({ target }) {
+  return (
+    <span className="block text-[11px] font-normal text-amber-700">📍 כאן אמורים להיות עכשיו · יעד {shortDate(target)}</span>
+  )
+}
+
+export function ProgressBar({ item, total, current }) {
   const hasTicks = item.previous?.length > 0
   return (
-    <div className={`flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 text-sm ${hasTicks ? 'pt-3' : ''}`}>
-      <span className="sm:w-72 shrink-0 text-gray-700 truncate" title={item.label}>{item.label}</span>
+    <div className={`flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 text-sm ${hasTicks ? 'pt-3' : ''} ${current ? 'bg-amber-50 rounded-lg' : ''}`}>
+      <span className="sm:w-72 shrink-0 min-w-0 text-gray-700">
+        <span className="block truncate" title={item.label}>{item.label}</span>
+        {current && <CurrentUnitMark target={current.target} />}
+      </span>
       <ProgressTrack item={item} total={total} className="flex-1 min-w-16" />
       <span className="sm:w-32 shrink-0 text-gray-600 text-xs">{progressText(item, total)}</span>
     </div>
   )
 }
 
-export function RoleColumn({ title, data, total, totalNote, summaryLabel = 'נכנסו לאתגר' }) {
+export function RoleColumn({ title, data, total, totalNote, summaryLabel = 'נכנסו לאתגר', current }) {
   return (
     <div className="space-y-2">
       <h4 className="text-sm font-semibold text-gray-800">
@@ -70,7 +80,7 @@ export function RoleColumn({ title, data, total, totalNote, summaryLabel = 'נכ
           {data.summary && (
             <div className="font-medium"><ProgressBar item={{ ...data.summary, label: summaryLabel }} total={total} /></div>
           )}
-          {data.units.map(u => <ProgressBar key={u.label} item={u} total={total} />)}
+          {data.units.map(u => <ProgressBar key={u.label} item={u} total={total} current={current?.label === u.label ? current : null} />)}
         </>
       )}
     </div>

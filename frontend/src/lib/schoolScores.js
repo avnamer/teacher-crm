@@ -129,6 +129,22 @@ function dueUnits(schedule, rows, date) {
   return null
 }
 
+/**
+ * The unit students of this challenge should be working on at `date`: the first one whose target has not passed.
+ * { label, target } — null before the challenge is published, after its last target, or for a non-challenge course.
+ */
+export function currentUnit(rows, schedule, challengeName, date) {
+  const number = challengeNumber(challengeName || '')
+  const challenge = schedule.find(c => c.number === number)
+  if (!challenge || challenge.publish > date) return null
+  const units = challengeUnitRows(latestSnapshot(rows.filter(r => r.role === 'students'), date).rows, number)
+  const positions = sortedPositions(units)
+  const targets = unitDueDates(challenge, positions)
+  const position = positions.find(p => targets[p] >= date)
+  if (position === undefined) return null
+  return { label: units.find(r => r.position === position).unit, target: targets[position] }
+}
+
 /** The LMS teams of a snapshot with their teacher and student count (CRM first, else LMS "registered"). */
 function lmsTeams(rows, teachers, school) {
   const teams = [...new Set(rows.map(r => r.team))].sort((a, b) => a - b).map(number => {

@@ -9,6 +9,9 @@ import { loadSchoolProgress, loadTeamProgress, buildProgress } from '../lib/scho
 import { RoleColumn } from '../components/ProgressBars.jsx'
 import TeamProgress from '../components/TeamProgress.jsx'
 import SchoolScoreCard from '../components/SchoolScoreCard.jsx'
+import { currentUnit } from '../lib/schoolScores.js'
+import { resolveSchedule, israelDate } from '../lib/programSchedule.js'
+import { loadScheduleOverrides } from '../lib/visits.js'
 import { loadSchoolLocation, saveSchoolLocation, clearSchoolLocation, mapsPinUrl, wazeNavUrl } from '../lib/schoolLocations.js'
 import { allSchools, teacherSchools, teamsInSchool, studentCount, formatTeam } from '../lib/teams.js'
 import {
@@ -188,6 +191,15 @@ function ProgressBanner({ school, teachers }) {
   }
 
   const [open, setOpen] = useState(false)
+  // The program's target dates, to mark the unit students should be on now. Without them nothing is marked.
+  const [schedule, setSchedule] = useState(null)
+  useEffect(() => {
+    let cancelled = false
+    loadScheduleOverrides()
+      .then(o => { if (!cancelled) setSchedule(resolveSchedule(o)) })
+      .catch(err => console.error('Error loading program schedule:', err))
+    return () => { cancelled = true }
+  }, [])
   const [teamRows, setTeamRows] = useState([])
   const [teamError, setTeamError] = useState('')
   const [view, setView] = useState(() => {
@@ -225,6 +237,7 @@ function ProgressBanner({ school, teachers }) {
   if (rows.length === 0) return null
   const [current, ...older] = progress.challenges
   const showTeams = view === 'teams' && teamRows.length > 0
+  const unitNow = name => (role === 'students' && schedule ? currentUnit(rows, schedule, name, israelDate()) : null)
 
   return (
     <section className="bg-gradient-to-l from-blue-50 to-white rounded-xl shadow-sm border border-blue-200 p-4 sm:p-6 space-y-4">
@@ -243,8 +256,8 @@ function ProgressBanner({ school, teachers }) {
         )}
       </div>
       {teamError && <p className="text-sm text-red-600">שגיאה בטעינת הנתונים לפי נבחרת: {teamError}</p>}
-      {showTeams ? <TeamProgress rows={teamRows} teachers={teachers} school={school} role={role} /> : (<>
-      <RoleColumn title={role === 'students' ? '🎓 תלמידים' : '👩‍🏫 מורים'} data={current[role]} total={totals[role]}
+      {showTeams ? <TeamProgress rows={teamRows} teachers={teachers} school={school} role={role} schedule={schedule} /> : (<>
+      <RoleColumn title={role === 'students' ? '🎓 תלמידים' : '👩‍🏫 מורים'} data={current[role]} total={totals[role]} current={unitNow(current.name)}
         totalNote={role === 'teachers' ? `${totals.teachers} מורים`
           : totals.students > 0 ? `${totals.students} תלמידים בנבחרות` : 'לא הוזן מספר תלמידים בנבחרות'} />
       <p className="text-xs text-gray-400">האחוזים מחושבים מתוך סך התלמידים/המורים של בית הספר (לא מתוך "רשומים"). הקו האפור = 33%; ירוק = עבר 33%. קו שחור עם תאריך = הערך בסנכרון קודם (אדום = הערך ירד).</p>
@@ -256,7 +269,7 @@ function ProgressBanner({ school, teachers }) {
             {c.teachers?.summary && <span className="font-normal text-gray-500"> · מורים: {c.teachers.summary.entered} מתוך {totals.teachers}</span>}
           </summary>
           <div className="mt-3">
-            <RoleColumn title={role === 'students' ? '🎓 תלמידים' : '👩‍🏫 מורים'} data={c[role]} total={totals[role]}
+            <RoleColumn title={role === 'students' ? '🎓 תלמידים' : '👩‍🏫 מורים'} data={c[role]} total={totals[role]} current={unitNow(c.name)}
               totalNote={role === 'students' ? `${totals.students} תלמידים` : `${totals.teachers} מורים`} />
           </div>
         </details>

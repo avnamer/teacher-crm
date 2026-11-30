@@ -8,7 +8,7 @@ export const AXES = [
   { key: 'teacherLms', label: 'שימוש המורה במערכת', short: 'שימוש המורה במערכת' },
   { key: 'creation', label: 'עשייה ויצירה בכיתה', short: 'עשייה ויצירה בכיתה' },
   { key: 'atmosphere', label: 'אווירת לימוד בכיתה (ציון המורה)', short: 'אווירת לימוד בכיתה' },
-  { key: 'equipment', label: 'תשתית וציוד', short: 'תשתית וציוד' },
+  { key: 'equipment', label: 'מצב תשתית וציוד', short: 'מצב תשתית וציוד' },
 ]
 
 export const PACE_STATUS = { ahead: '🟢 מקדימה', on_time: '🔵 בזמנים', late: '🔴 מאחרת' }

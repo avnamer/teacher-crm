@@ -11,6 +11,7 @@ import { mySchoolScores, formatDay, SERIES_STYLES } from '../lib/scoreViews.js'
 export default function SchoolScoreCard({ school, teachers, contacts }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
+  const [showTeams, setShowTeams] = useState(false)
   const today = israelDate()
 
   useEffect(() => {
@@ -36,19 +37,46 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
     }
   }, [data, school, teachers, contacts, today])
 
+  const hasTeams = !!view && (view.stars.length > 1 || view.lms.teams.length > 0)
+
   const visitUrl = date => `/schools/visit?school=${encodeURIComponent(school)}${date ? `&date=${date}` : ''}`
 
   return (
     <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold text-gray-800">⭐ מצב בית הספר</h2>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {hasTeams && (
+            <button type="button" onClick={() => setShowTeams(v => !v)} aria-expanded={showTeams}
+              className={`px-3 py-1.5 border rounded-lg text-sm text-gray-700 hover:bg-gray-50 ${showTeams ? 'bg-gray-100' : ''}`}>
+              🏆 מצב הנבחרות {showTeams ? '▲' : '▼'}
+            </button>
+          )}
           <Link to="/compare" className="px-3 py-1.5 border rounded-lg text-sm text-gray-700 hover:bg-gray-50">השוואה בין בתי ספר</Link>
           <Link to={visitUrl()} className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700">📝 שבלונת ביקור</Link>
         </div>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {!error && !view && <p className="text-sm text-gray-500">טוען ציונים…</p>}
+      {hasTeams && showTeams && (
+        <div className="border border-gray-200 rounded-lg p-3 space-y-4">
+          {view.stars.length > 1 && <TeamStars stars={view.stars} before={view.starsBefore} />}
+          {view.lms.teams.length > 0 && (
+            <div>
+              <h3 className="text-sm font-semibold text-gray-700 mb-1">נבחרות במערכת הלמידה · נכון ל-{formatDay(view.lms.date)}</h3>
+              <ul className="text-sm divide-y divide-gray-100">
+                {view.lms.teams.map(t => (
+                  <li key={t.number} className="py-1 flex flex-wrap gap-x-3 text-gray-700">
+                    <span className="font-medium">נבחרת {t.number} בגאיה · {t.label}{t.teamName && ` · ${t.teamName}`}</span>
+                    <span>{PACE_STATUS[t.status]}{t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`}</span>
+                    <span className="text-gray-500">קצב {t.pace} · היקף {t.scope} · {t.students} תלמידים</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
       {view && (
         <>
           <RadarChart series={[
@@ -86,21 +114,6 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
               </tbody>
             </table>
           </div>
-          {view.stars.length > 1 && <TeamStars stars={view.stars} before={view.starsBefore} />}
-          {view.lms.teams.length > 0 && (
-            <div>
-              <h3 className="text-sm font-semibold text-gray-700 mb-1">נבחרות במערכת הלמידה · נכון ל-{formatDay(view.lms.date)}</h3>
-              <ul className="text-sm divide-y divide-gray-100">
-                {view.lms.teams.map(t => (
-                  <li key={t.number} className="py-1 flex flex-wrap gap-x-3 text-gray-700">
-                    <span className="font-medium">נבחרת {t.number} בגאיה · {t.label}{t.teamName && ` · ${t.teamName}`}</span>
-                    <span>{PACE_STATUS[t.status]}{t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`}</span>
-                    <span className="text-gray-500">קצב {t.pace} · היקף {t.scope} · {t.students} תלמידים</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
           {view.days.length > 0 && (
             <p className="text-sm text-gray-600">
               ביקורים (לחיצה לעריכה):{' '}

@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveSchedule } from '../src/lib/programSchedule.js'
+import { resolveSchedule, unitDueDates, addDays } from '../src/lib/programSchedule.js'
 import {
   scheduleScore, weightedAverage, teacherUnits, studentTeamScores, teacherLmsScore, schoolScores,
-  previousVisitDate, averageScores, isStale,
+  previousVisitDate, averageScores, isStale, currentUnit,
 } from '../src/lib/schoolScores.js'
 
 const schedule = resolveSchedule()
@@ -209,4 +209,16 @@ test('a team that reached an earlier challenge is not "never started" in the nex
   ].map(r => ({ ...r, as_of: '2026-12-29T10:00:00+00:00' }))
   const [team] = studentTeamScores(rows, [dana], SCHOOL, s, '2026-12-30').teams
   assert.deepEqual([team.pace, team.status], [10, 'late']) // one day late: no full week yet
+})
+
+test('current unit: the first one whose target has not passed, only inside the challenge window', () => {
+  const name = 'אתגר 01 | הטוטם'
+  const rows = [0, 1, 2, 3].map(p => ({ role: 'students', as_of: '2026-10-26T10:00:00Z', challenge: name, unit: 'יחידה ' + p, position: p }))
+  rows.push({ role: 'students', as_of: '2026-10-26T10:00:00Z', challenge: name, unit: name, position: -1 })
+  const targets = unitDueDates(schedule[0], [0, 1, 2, 3])
+  assert.deepEqual(currentUnit(rows, schedule, name, targets[1]), { label: 'יחידה 1', target: targets[1] })
+  assert.equal(currentUnit(rows, schedule, name, addDays(targets[1], 1)).label, 'יחידה 2')
+  assert.equal(currentUnit(rows, schedule, name, '2026-10-24'), null) // not published yet
+  assert.equal(currentUnit(rows, schedule, name, addDays(targets[3], 1)), null) // all targets passed
+  assert.equal(currentUnit(rows, schedule, 'קורס למורים', targets[1]), null)
 })

@@ -187,6 +187,7 @@ function ProgressBanner({ school, teachers }) {
     try { localStorage.setItem('progressRole', value) } catch { /* private mode */ }
   }
 
+  const [open, setOpen] = useState(false)
   const [teamRows, setTeamRows] = useState([])
   const [teamError, setTeamError] = useState('')
   const [view, setView] = useState(() => {
@@ -227,10 +228,14 @@ function ProgressBanner({ school, teachers }) {
 
   return (
     <section className="bg-gradient-to-l from-blue-50 to-white rounded-xl shadow-sm border border-blue-200 p-4 sm:p-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold text-gray-800">🚀 התקדמות במערכת למידה: {current.name}</h2>
-        <span className="text-xs text-gray-500">הנתונים נשאבו: {formatAsOf(progress.asOf)}</span>
-      </div>
+      <h2 className="text-lg font-semibold text-gray-800">
+        <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}
+          className="w-full flex flex-wrap items-center justify-between gap-2 text-right cursor-pointer">
+          <span>🚀 התקדמות במערכת למידה: {current.name}</span>
+          <span className="text-xs font-normal text-gray-500">הנתונים נשאבו: {formatAsOf(progress.asOf)} {open ? '▲' : '▼'}</span>
+        </button>
+      </h2>
+      {open && (<>
       <div className="flex flex-wrap gap-3">
         <Toggle value={role} onPick={pickRole} options={[['students', '🎓 תלמידים'], ['teachers', '👩‍🏫 מורים']]} />
         {teamRows.length > 0 && (
@@ -256,6 +261,7 @@ function ProgressBanner({ school, teachers }) {
           </div>
         </details>
       ))}
+      </>)}
       </>)}
     </section>
   )

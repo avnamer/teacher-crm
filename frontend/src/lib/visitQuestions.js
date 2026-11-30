@@ -2,12 +2,12 @@
 // wording may change, keys never change and are never reused.
 
 export const AXES = [
-  { key: 'schedule', label: 'עמידה בלו"ז התוכנית', short: 'לו"ז' },
+  { key: 'schedule', label: 'עמידה בזמנים של התוכנית', short: 'עמידה בזמנים של התוכנית' },
   { key: 'studentPace', label: 'קצב תלמידים במערכת למידה', short: 'קצב במערכת' },
-  { key: 'studentScope', label: 'היקף שימוש תלמידים במערכת למידה', short: 'היקף במערכת' },
-  { key: 'teacherLms', label: 'שימוש המורה במערכת למידה', short: 'מורה במערכת' },
-  { key: 'creation', label: 'עשייה ויצירה של התלמידים', short: 'עשייה ויצירה' },
-  { key: 'atmosphere', label: 'אווירה בכיתה (ציון המורה)', short: 'אווירה' },
+  { key: 'studentScope', label: 'היקף שימוש במערכת', short: 'היקף שימוש במערכת' },
+  { key: 'teacherLms', label: 'שימוש המורה במערכת', short: 'שימוש המורה במערכת' },
+  { key: 'creation', label: 'עשייה ויצירה בכיתה', short: 'עשייה ויצירה בכיתה' },
+  { key: 'atmosphere', label: 'אווירת לימוד בכיתה (ציון המורה)', short: 'אווירת לימוד בכיתה' },
   { key: 'equipment', label: 'תשתית וציוד', short: 'תשתית וציוד' },
 ]
 

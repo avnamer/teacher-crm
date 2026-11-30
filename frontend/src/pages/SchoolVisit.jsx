@@ -409,13 +409,13 @@ function TeamForm({ teacher, formKey, form, title, data, date, onChange }) {
       ))}
 
       <div className="space-y-3">
-        <h4 className="text-sm font-semibold text-gray-700">עשייה ויצירה של התלמידים</h4>
+        <h4 className="text-sm font-semibold text-gray-700">עשייה ויצירה בכיתה</h4>
         <p className="text-xs text-gray-500">{SCALE_HINT}</p>
         {CREATION_QUESTIONS.map(scale)}
       </div>
 
       <div className="space-y-3">
-        <h4 className="text-sm font-semibold text-gray-700">אווירה בכיתה</h4>
+        <h4 className="text-sm font-semibold text-gray-700">אווירת לימוד בכיתה</h4>
         {scale(ATMOSPHERE_QUESTION)}
       </div>
 

@@ -5,19 +5,24 @@ import { AXES } from '../lib/visitQuestions.js'
 // is broken there and the shape is not filled.
 
 // A small viewBox with two-line labels, so the labels stay readable when the chart is a phone's width.
-const SIZE = { width: 360, height: 310 }
-const CENTER = { x: 180, y: 156 }
+const SIZE = { width: 400, height: 320 }
+const CENTER = { x: 200, y: 164 }
 const RADIUS = 105
 // A score of 0 sits on the first ring, not in the centre: points at the centre land on each other and the
 // shape of the star is hard to read. The rings are 0, 2, 4 … 10, evenly spaced.
 const ZERO_RADIUS = RADIUS / 6
 const LABEL_RADIUS = 142 // just outside the outer ring
 const LINE_HEIGHT = 16
+const LINE_CHARS = 14
 
-/** At most two lines: the first word, then the rest. */
+/** Whole words, as many on a line as fit in LINE_CHARS. */
 function labelLines(text) {
-  const [first, ...rest] = text.split(' ')
-  return rest.length ? [first, rest.join(' ')] : [first]
+  return text.split(' ').reduce((lines, word) => {
+    const last = lines[lines.length - 1]
+    if (last && last.length + 1 + word.length <= LINE_CHARS) lines[lines.length - 1] = `${last} ${word}`
+    else lines.push(word)
+    return lines
+  }, [])
 }
 
 function polar(index, r) {

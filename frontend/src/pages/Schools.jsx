@@ -126,8 +126,8 @@ export default function Schools() {
         <p className="text-center text-gray-500 py-8">לא נמצאו מורים בבית הספר הזה{showAll ? '' : ' (נסה לסמן "כולל אנשי קשר שאינם המורים שלי")'}.</p>
       ) : (
         <>
-          <ProgressBanner key={`progress-${school}`} school={school} teachers={teachers} />
           <SchoolScoreCard key={`score-${school}`} school={school} teachers={teachers} contacts={contacts} />
+          <ProgressBanner key={`progress-${school}`} school={school} teachers={teachers} />
           <TeachersSection school={school} teachers={teachers} />
           <MondayDaySection key={`monday-${school}`} school={school} />
           <LocationSection key={`loc-${school}`} school={school} />

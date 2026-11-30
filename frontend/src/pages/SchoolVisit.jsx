@@ -256,7 +256,7 @@ function VisitForm({ school, date, onReload }) {
             onChange={state => changeTeacher(t.id, state)} />
         ))}
 
-        <Section title="🖨️ תשתית וציוד (פעם אחת לבית הספר)">
+        <Section title="🖨️ מצב תשתית וציוד (פעם אחת לבית הספר)">
           {EQUIPMENT_QUESTIONS.map(q => {
             const last = lastEquipment.find(v => v.answers[q.key])
             return (

@@ -4,11 +4,11 @@
 export const AXES = [
   { key: 'schedule', label: 'עמידה בזמנים של התוכנית', short: 'עמידה בזמנים של התוכנית' },
   { key: 'studentPace', label: 'התקדמות במערכת למידה בהתאם ללוז', short: 'התקדמות במערכת למידה בהתאם ללוז' },
-  { key: 'studentScope', label: 'היקף שימוש במערכת', short: 'היקף שימוש במערכת' },
+  { key: 'studentScope', label: 'שימוש התלמידים במערכת', short: 'שימוש התלמידים במערכת' },
   { key: 'teacherLms', label: 'שימוש המורה במערכת', short: 'שימוש המורה במערכת' },
   { key: 'creation', label: 'עשייה ויצירה בכיתה', short: 'עשייה ויצירה בכיתה' },
   { key: 'atmosphere', label: 'אווירת לימוד בכיתה (ציון המורה)', short: 'אווירת לימוד בכיתה' },
-  { key: 'equipment', label: 'תשתית וציוד', short: 'תשתית וציוד' },
+  { key: 'equipment', label: 'מצב תשתית וציוד', short: 'מצב תשתית וציוד' },
 ]
 
 export const PACE_STATUS = { ahead: '🟢 מקדימה', on_time: '🔵 בזמנים', late: '🔴 מאחרת' }

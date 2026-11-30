@@ -217,6 +217,14 @@ export function teacherLmsScore(teacher, rows, teachers, schedule, date) {
   return { value: round1((10 * count) / required.size), date: day }
 }
 
+/** Pace or scope ('pace' / 'scope') of some LMS teams, weighted by their students. */
+function lmsAxis(teams, key, date) {
+  return {
+    value: round1(weightedAverage(teams.map(t => ({ value: t[key], weight: t.students })))),
+    date: teams.length ? date : null,
+  }
+}
+
 /** `teachers` = the school's teachers; visits/rows may include other schools. */
 export function schoolScores({ school, teachers, visits, teamRows, schedule, date }) {
   const own = visits.filter(v => v.school === school)
@@ -232,10 +240,7 @@ export function schoolScores({ school, teachers, visits, teamRows, schedule, dat
   }
 
   const students = studentTeamScores(myTeamRows, teachers, school, schedule, date)
-  const studentAxis = key => ({
-    value: round1(weightedAverage(students.teams.map(t => ({ value: t[key], weight: t.students })))),
-    date: students.date,
-  })
+  const studentAxis = key => lmsAxis(students.teams, key, students.date)
 
   return {
     schedule: visitAxis(own, units, date, r => scheduleScore(schedule, r.stages, r.visit_date)),
@@ -249,9 +254,11 @@ export function schoolScores({ school, teachers, visits, teamRows, schedule, dat
 }
 
 /**
- * One star per team: [{ key, teacherId, name, needsLmsNumber, scores }]. Visit answers are the team's own (or the
+ * One star per team: [{ key, teacherId, name, schoolAverage, scores }]. Visit answers are the team's own (or the
  * teacher's shared ones), pace and scope come from the LMS teams linked to it, the teacher's LMS use is the
  * teacher's, and equipment is the school's. A teacher with no teams in the CRM gets one star.
+ * While a team still needs its LMS number chosen, its pace and scope are the school's average and
+ * `schoolAverage` is true, so the page can say so.
  */
 export function teamStarScores({ school, teachers, visits, teamRows, schedule, date }) {
   const own = visits.filter(v => v.school === school)
@@ -265,15 +272,13 @@ export function teamStarScores({ school, teachers, visits, teamRows, schedule, d
     const linked = students.teams.filter(t => t.teacherId === teacher.id)
     return teacherUnits(teacher, school).map((unit, index) => {
       const mine = crmCount ? linked.filter(t => t.crmIndex === index) : linked
-      const studentAxis = key => ({
-        value: round1(weightedAverage(mine.map(t => ({ value: t[key], weight: t.students })))),
-        date: mine.length ? students.date : null,
-      })
+      const schoolAverage = !mine.length && linked.some(t => t.crmIndex === null)
+      const studentAxis = key => lmsAxis(schoolAverage ? students.teams : mine, key, students.date)
       return {
         key: `${teacher.id}:${index}`,
         teacherId: teacher.id,
         name: unit.label ? `${teacher.name} · ${unit.label}` : teacher.name,
-        needsLmsNumber: !mine.length && linked.some(t => t.crmIndex === null),
+        schoolAverage,
         scores: {
           schedule: visitAxis(own, [unit], date, r => scheduleScore(schedule, r.stages, r.visit_date)),
           studentPace: studentAxis('pace'),

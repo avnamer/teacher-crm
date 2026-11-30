@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { teamNames } from '../src/lib/teams.js'
 import { lmsAssignments } from '../src/lib/lmsTeacher.js'
-import { teacherUnits, studentTeamScores, teamStarScores } from '../src/lib/schoolScores.js'
+import { teacherUnits, studentTeamScores, teamStarScores, schoolScores } from '../src/lib/schoolScores.js'
 import { resolveSchedule } from '../src/lib/programSchedule.js'
 
 const SCHOOL = 'בית ספר'
@@ -58,11 +58,30 @@ test('each team star has its own pace and scope, by the chosen LMS number', () =
   assert.deepEqual(lms.teams.map(x => [x.number, x.students]), [[1, 20], [2, 10]])
 })
 
-test('without a chosen number the team star has no pace or scope', () => {
+test('without a chosen number the team star shows the school pace and scope, and says so', () => {
   const t = teacher('a', 'סמא', [{ id: 't1', students: 10 }, { id: 't2', students: 20 }])
-  const stars = teamStarScores({ school: SCHOOL, teachers: [t], visits: [], teamRows: rows, schedule, date: '2026-11-29' })
-  assert.deepEqual(stars.map(s => [s.scores.studentPace.value, s.scores.studentScope.value, s.needsLmsNumber]),
-    [[null, null, true], [null, null, true]])
+  const input = { school: SCHOOL, teachers: [t], visits: [], teamRows: rows, schedule, date: '2026-11-29' }
+  const school = schoolScores(input)
+  assert.notEqual(school.studentScope.value, null)
+  for (const star of teamStarScores(input)) {
+    assert.equal(star.schoolAverage, true)
+    assert.deepEqual(star.scores.studentPace, school.studentPace)
+    assert.deepEqual(star.scores.studentScope, school.studentScope)
+  }
+})
+
+test('a team with a chosen number keeps its own scores while the others show the school average', () => {
+  const t = teacher('a', 'סמא', [{ id: 't1', students: 10, lmsTeam: 2 }, { id: 't2', students: 10 }])
+  const input = { school: SCHOOL, teachers: [t], visits: [], teamRows: rows, schedule, date: '2026-11-29' }
+  const [linked, unlinked] = teamStarScores(input)
+  assert.deepEqual([linked.schoolAverage, linked.scores.studentScope.value], [false, 0])
+  assert.deepEqual([unlinked.schoolAverage, unlinked.scores.studentScope], [true, schoolScores(input).studentScope])
+})
+
+test('with no LMS data there is nothing to average and no warning', () => {
+  const t = teacher('a', 'סמא', [{ id: 't1' }, { id: 't2' }])
+  const stars = teamStarScores({ school: SCHOOL, teachers: [t], visits: [], teamRows: [], schedule, date: '2026-11-29' })
+  assert.deepEqual(stars.map(s => [s.schoolAverage, s.scores.studentPace.value]), [[false, null], [false, null]])
 })
 
 test('visit answers go to their team; shared answers and school equipment go to every team', () => {

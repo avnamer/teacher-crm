@@ -65,7 +65,8 @@ export default function RadarChart({ series }) {
                 const next = points[(i + 1) % points.length]
                 return p && next ? <line key={i} x1={p[0]} y1={p[1]} x2={next[0]} y2={next[1]} strokeDasharray={s.dash} /> : null
               })}
-              {points.map((p, i) => (p ? <circle key={AXES[i].key} cx={p[0]} cy={p[1]} r="3.5" fill={s.color} /> : null))}
+              {/* Dots only on the solid series; a dashed one (previous visit, average) is just its line. */}
+              {!s.dash && points.map((p, i) => (p ? <circle key={AXES[i].key} cx={p[0]} cy={p[1]} r="3.5" fill={s.color} /> : null))}
             </g>
           )
         })}

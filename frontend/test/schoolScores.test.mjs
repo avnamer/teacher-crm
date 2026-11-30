@@ -19,8 +19,14 @@ test('on time: modeling one day late is still 10', () => {
   assert.equal(scheduleScore(schedule, { 1: { ...done(['brief', 'research', 'sketch']), model: 'in_progress' } }, '2026-11-29'), 10)
 })
 
-test('still in research on 29.11 is three weeks late = 4', () => {
-  assert.equal(scheduleScore(schedule, { 1: { brief: 'done', research: 'in_progress' } }, '2026-11-29'), 4)
+test('each full week of delay takes 6 points (three rings): one week = 4, two or more = 0', () => {
+  const research = { 1: { brief: 'done', research: 'in_progress' } }
+  assert.equal(scheduleScore(schedule, research, '2026-11-15'), 4)
+  assert.equal(scheduleScore(schedule, research, '2026-11-22'), 0)
+})
+
+test('still in research on 29.11 is three weeks late = 0', () => {
+  assert.equal(scheduleScore(schedule, { 1: { brief: 'done', research: 'in_progress' } }, '2026-11-29'), 0)
 })
 
 test('score never drops below 0', () => {
@@ -96,11 +102,11 @@ test('student teams: pace needs 30% in a unit, scope is full at 80%', () => {
   const r = studentTeamScores(rows, [dana], SCHOOL, unitDates, '2026-11-29')
   assert.equal(r.date, '2026-11-25')
   assert.deepEqual(r.teams.map(t => [t.number, t.students, t.pace, t.scope, t.status, t.unitsBehind]), [
-    [1, 10, 6, 6.3, 'late', 1], // unit 2 (due 10.11) only 20%: two full weeks late
+    [1, 10, 0, 6.3, 'late', 1], // unit 2 (due 10.11) only 20%: two full weeks late
     [2, 30, 10, 5, 'ahead', 0], // exactly 30% in unit 3, which is not due yet
   ])
   const s = schoolScores({ school: SCHOOL, teachers: [dana], visits: [], teamRows: rows, schedule: unitDates, date: '2026-11-29' })
-  assert.equal(s.studentPace.value, 9)
+  assert.equal(s.studentPace.value, 7.5)
   assert.equal(s.studentScope.value, 5.3)
 })
 
@@ -140,7 +146,7 @@ test('averages skip missing values; stale after 42 days', () => {
 
 test('a future target in the middle of the stages does not hide a later late stage', () => {
   const outOfOrder = resolveSchedule({ 1: { stages: { brief: '2026-12-10' } } })
-  assert.equal(scheduleScore(outOfOrder, { 1: { research: 'in_progress' } }, '2026-11-29'), 4)
+  assert.equal(scheduleScore(outOfOrder, { 1: { research: 'in_progress' } }, '2026-11-29'), 0)
 })
 
 test('student teams: a unit at position 0 counts as behind when nothing was reached', () => {
@@ -148,12 +154,12 @@ test('student teams: a unit at position 0 counts as behind when nothing was reac
   const rows = [0, 1].map(position =>
     lmsRow('students', CH1, `יחידה ${position}`, position, 0, { team: 1, teacher_name: 'דנה' }))
   const [team] = studentTeamScores(rows, [dana], SCHOOL, s, '2026-11-29').teams
-  assert.deepEqual([team.pace, team.status, team.unitsBehind], [4, 'late', 1])
+  assert.deepEqual([team.pace, team.status, team.unitsBehind], [0, 'late', 1])
 })
 
 test('a holiday inside a delay is not counted', () => {
   const stages = { 1: { ...done(['brief', 'research', 'sketch']), model: 'in_progress' } }
-  assert.equal(scheduleScore(schedule, stages, '2026-12-14'), 8) // 16 days late, 7 of them Hanukkah
+  assert.equal(scheduleScore(schedule, stages, '2026-12-14'), 4) // 16 days late, 7 of them Hanukkah
 })
 
 test('teacher LMS of a school weights teachers by their students', () => {
@@ -169,7 +175,7 @@ test('student delay is measured on the snapshot day, not on D', () => {
   const rows = studentRows(1, [40, 0, 0, 0, 0, 0])
   const r = studentTeamScores(rows, [dana], SCHOOL, unitDates, '2027-01-10')
   // on 25.11 unit 2 (due 10.11) is two weeks late; measured on 10.1 it would score 0 with five units behind
-  assert.deepEqual([r.date, r.teams[0].pace, r.teams[0].unitsBehind], ['2026-11-25', 6, 1])
+  assert.deepEqual([r.date, r.teams[0].pace, r.teams[0].unitsBehind], ['2026-11-25', 0, 1])
 })
 
 test('a snapshot time is converted to a date once, not once per row', () => {
@@ -185,4 +191,22 @@ test('a snapshot time is converted to a date once, not once per row', () => {
     Date.prototype.toLocaleDateString = original
   }
   assert.ok(calls <= stamps.length, `${calls} conversions for ${stamps.length} snapshot times`)
+})
+
+test('a team that never reached any unit scores 0 as soon as a target passed, even by a day', () => {
+  const [team] = studentTeamScores(
+    studentRows(1, [2, 0, 0, 0, 0, 0]).map(r => ({ ...r, as_of: '2026-11-02T10:00:00+00:00' })),
+    [dana], SCHOOL, unitDates, '2026-11-29').teams
+  assert.deepEqual([team.pace, team.status], [0, 'late'])
+})
+
+test('a team that reached an earlier challenge is not "never started" in the next one', () => {
+  const s = resolveSchedule({ 2: { units: { 1: '2026-12-28', 2: '2027-01-30' } } })
+  const rows = [
+    ...studentRows(1, [20]), // 20 of the 40 CRM students
+    ...[1, 2].map(position => lmsRow('students', 'אתגר 02 | המשך | מבוא', `יחידה ${position}`, position, 0,
+      { team: 1, teacher_name: 'דנה', registered: 10 })),
+  ].map(r => ({ ...r, as_of: '2026-12-29T10:00:00+00:00' }))
+  const [team] = studentTeamScores(rows, [dana], SCHOOL, s, '2026-12-30').teams
+  assert.deepEqual([team.pace, team.status], [10, 'late']) // one day late: no full week yet
 })

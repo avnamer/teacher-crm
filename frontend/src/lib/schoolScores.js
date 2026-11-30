@@ -11,9 +11,11 @@ import { AXES, CREATION_QUESTIONS, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS, TEACH
 export const STALE_DAYS = 42
 export const PACE_RATIO = 0.3 // a team reached a unit when this share of its students entered it
 export const SCOPE_RATIO = 0.8 // a unit gets the full scope score at this share
+export const LATE_WEEK_PENALTY = 6 // points per full study week late: three rings of the star
 const NONE = { value: null, date: null }
 
 export const round1 = n => (n === null ? null : Math.round(n * 10) / 10)
+const lateScore = weeks => Math.max(0, 10 - LATE_WEEK_PENALTY * weeks)
 const mean = values => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null)
 const oldest = dates => dates.filter(Boolean).sort()[0] || null
 
@@ -32,7 +34,7 @@ export function scheduleScore(schedule, stages, date) {
     if (target >= date) continue // date overrides can be out of order
     if (statuses[key] === 'done') continue
     if (!statuses[key]) return null
-    return Math.max(0, 10 - 2 * Math.floor(studyDaysBetween(target, date) / 7))
+    return lateScore(Math.floor(studyDaysBetween(target, date) / 7))
   }
   return 10
 }
@@ -177,6 +179,9 @@ export function studentTeamScores(rows, teachers, school, schedule, date) {
     const reached = Math.max(-1, ...Object.keys(shares).map(Number).filter(p => shares[p] >= PACE_RATIO))
     const behind = due.positions.filter(p => p > reached)
     const weeks = behind.length ? Math.floor(studyDaysBetween(targets[behind[0]], day) / 7) : 0
+    // Late with no unit reached in any challenge: never started, so there is nothing to count weeks from.
+    const neverStarted = behind.length > 0 && !team.rows.some(r =>
+      challengeNumber(r.challenge) > 0 && r.unit !== r.challenge && r.entered / team.students >= PACE_RATIO)
     return {
       number: team.number,
       teacherId: team.teacher?.id || null,
@@ -184,7 +189,7 @@ export function studentTeamScores(rows, teachers, school, schedule, date) {
       crmIndex: team.crmIndex,
       teamName: team.teamName,
       students: team.students,
-      pace: Math.max(0, 10 - 2 * weeks),
+      pace: neverStarted ? 0 : lateScore(weeks),
       scope: round1(10 * mean(due.positions.map(p => Math.min(1, (shares[p] || 0) / SCOPE_RATIO)))),
       status: behind.length ? 'late' : reached > -1 && targets[reached] >= day ? 'ahead' : 'on_time',
       unitsBehind: behind.length,

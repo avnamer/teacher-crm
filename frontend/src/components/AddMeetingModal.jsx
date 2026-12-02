@@ -20,6 +20,9 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
   // Video meeting: logged as a meeting, but no trip — kept out of the trips report.
   const [atVideo, setAtVideo] = useState(false)
   const [destination, setDestination] = useState('')
+  const OTHER = '__other__'
+  const [destinationIsOther, setDestinationIsOther] = useState(false)
+  const mySchools = [...new Set(teachers.map(t => t.school).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'he'))
   const [distanceKm, setDistanceKm] = useState('')
   const [cost, setCost] = useState('')
 
@@ -184,13 +187,29 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
             <>
               <div>
                 <label className="text-sm text-gray-500 mb-1 block">יעד / מקום *</label>
-                <input
+                <select
+                  value={destinationIsOther ? OTHER : destination}
+                  onChange={e => {
+                    if (e.target.value === OTHER) { setDestinationIsOther(true); setDestination('') }
+                    else { setDestinationIsOther(false); setDestination(e.target.value) }
+                  }}
                   required
-                  value={destination}
-                  onChange={e => setDestination(e.target.value)}
-                  placeholder="למשל: משרדי העירייה"
                   className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                />
+                >
+                  <option value="">בחר יעד…</option>
+                  {mySchools.map(s => <option key={s} value={s}>{s}</option>)}
+                  <option value={OTHER}>יעד אחר…</option>
+                </select>
+                {destinationIsOther && (
+                  <input
+                    required
+                    autoFocus
+                    value={destination}
+                    onChange={e => setDestination(e.target.value)}
+                    placeholder="למשל: משרדי העירייה"
+                    className="w-full mt-2 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                )}
               </div>
               <div>
                 <label className="text-sm text-gray-500 mb-1 block">מרחק בק״מ</label>

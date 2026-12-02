@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase.js'
 import { analyzeManualMeeting } from '../lib/meetingAnalysis.js'
 import { createAdminMeeting } from '../lib/adminMeetings.js'
 import { OFFICE_LOCATION, VIDEO_LOCATION } from '../lib/meetings.js'
+import { teacherSchools } from '../lib/teams.js'
 
 function todayStr() {
   return new Date().toISOString().split('T')[0]
@@ -27,6 +28,20 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
   const isFuture = date > todayStr()
   const selectedTeachers = teachers.filter(t => selectedIds.has(t.id))
   const schools = [...new Set(selectedTeachers.map(t => t.school).filter(Boolean))]
+  // Pick by school: choosing a school pre-selects all of its teachers (still editable).
+  const [bySchool, setBySchool] = useState(false)
+  const [pickedSchool, setPickedSchool] = useState('')
+  const allSchools = [...new Set(teachers.flatMap(teacherSchools))].sort((a, b) => a.localeCompare(b, 'he'))
+  const visibleTeachers = bySchool && pickedSchool
+    ? teachers.filter(t => teacherSchools(t).includes(pickedSchool))
+    : teachers
+
+  function pickSchool(school) {
+    setPickedSchool(school)
+    setSelectedIds(new Set(
+      school ? teachers.filter(t => teacherSchools(t).includes(school)).map(t => t.id) : []
+    ))
+  }
 
   function toggleTeacher(id) {
     setSelectedIds(prev => {
@@ -38,7 +53,7 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
   }
 
   function toggleSelectAll() {
-    setSelectedIds(selectedIds.size === teachers.length ? new Set() : new Set(teachers.map(t => t.id)))
+    setSelectedIds(selectedIds.size === visibleTeachers.length ? new Set() : new Set(visibleTeachers.map(t => t.id)))
   }
 
   async function handleSubmit(e) {
@@ -80,6 +95,7 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
           attendees: selected.filter(o => o.id !== t.id).map(o => o.name),
           meeting_group_id: meetingGroupId,
           ...(atOffice ? { location: OFFICE_LOCATION } : atVideo ? { location: VIDEO_LOCATION } : {}),
+          ...(bySchool && pickedSchool && !atOffice ? { school: pickedSchool } : {}),
           saved_at: new Date().toISOString(),
           ...(isFuture ? { meeting_status: 'scheduled' } : {}),
         },
@@ -134,17 +150,39 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
 
           {!isAdmin && (
           <div>
+            <div className="flex gap-1 mb-2 text-sm">
+              {[[false, 'לפי מורים'], [true, 'לפי בית ספר']].map(([val, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => { setBySchool(val); if (!val) setPickedSchool('') }}
+                  className={`flex-1 px-3 py-1.5 rounded-lg border ${bySchool === val ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {bySchool && (
+              <select
+                value={pickedSchool}
+                onChange={e => pickSchool(e.target.value)}
+                className="w-full mb-2 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              >
+                <option value="">בחר בית ספר…</option>
+                {allSchools.map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
+            )}
             <div className="flex items-center justify-between mb-1">
               <label className="text-sm text-gray-500">מורים שהשתתפו *</label>
               <button type="button" onClick={toggleSelectAll} className="text-xs text-blue-600 hover:underline">
-                {selectedIds.size === teachers.length ? 'נקה הכל' : 'בחר הכל'}
+                {selectedIds.size === visibleTeachers.length ? 'נקה הכל' : 'בחר הכל'}
               </button>
             </div>
             <div className="border rounded-lg max-h-48 overflow-y-auto divide-y divide-gray-100">
-              {teachers.length === 0 ? (
-                <p className="text-xs text-gray-400 text-center py-3">אין מורים</p>
+              {visibleTeachers.length === 0 ? (
+                <p className="text-xs text-gray-400 text-center py-3">{bySchool && !pickedSchool ? 'בחר בית ספר' : 'אין מורים'}</p>
               ) : (
-                teachers.map(t => (
+                visibleTeachers.map(t => (
                   <label key={t.id} className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-gray-50">
                     <input
                       type="checkbox"

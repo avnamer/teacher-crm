@@ -14,7 +14,7 @@ import {
 } from '../lib/visitForm.js'
 import { loadVisits, loadScheduleOverrides, loadTeamRows, ensureTeamIds, saveVisit } from '../lib/visits.js'
 
-// The visit questionnaire ("שבלונת ביקור") of one school on one date. Nothing is pre-selected, so it is
+// The visit questionnaire ("בדיקת דופק", formerly "שבלונת ביקור") of one school on one date. Nothing is pre-selected, so it is
 // clear what was asked this time; the previous answer is shown next to each question.
 
 const draftKey = (school, date) => `visitDraft:${school}:${date}`
@@ -60,7 +60,7 @@ export default function SchoolVisit() {
     <div className="max-w-2xl mx-auto space-y-4">
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-2">
         <Link to={`/schools?school=${encodeURIComponent(school)}`} className="text-sm text-blue-600 hover:underline">→ חזרה לבית הספר</Link>
-        <h1 className="text-2xl font-bold text-gray-800">📝 שבלונת ביקור · {school}</h1>
+        <h1 className="text-2xl font-bold text-gray-800">📝 בדיקת דופק · {school}</h1>
         <label className="flex items-center gap-2 text-sm text-gray-600">
           תאריך הביקור
           <input type="date" value={typed ?? date} min="2026-01-01" max="2028-12-31"

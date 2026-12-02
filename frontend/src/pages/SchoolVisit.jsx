@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase.js'
-import { isTaskDone } from '../lib/teachers.js'
+import { isTaskDone, loadTaskColumns, setTaskDone } from '../lib/teachers.js'
 import { STAGES, shownChallenges, resolveSchedule, israelDate, isPlausibleDate } from '../lib/programSchedule.js'
 import {
   CREATION_QUESTIONS, ATMOSPHERE_QUESTION, SCALE_HINT, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS,
-  STAGE_STATUSES, OPENING_TASKS, PACE_STATUS,
+  STAGE_STATUSES, PACE_STATUS,
 } from '../lib/visitQuestions.js'
 import { teacherUnits, newestFirst, studentTeamScores } from '../lib/schoolScores.js'
 import {
@@ -14,7 +14,7 @@ import {
 } from '../lib/visitForm.js'
 import { loadVisits, loadScheduleOverrides, loadTeamRows, ensureTeamIds, saveVisit } from '../lib/visits.js'
 
-// The visit questionnaire ("שבלונת ביקור") of one school on one date. Nothing is pre-selected, so it is
+// The visit questionnaire ("בדיקת דופק", formerly "שבלונת ביקור") of one school on one date. Nothing is pre-selected, so it is
 // clear what was asked this time; the previous answer is shown next to each question.
 
 const draftKey = (school, date) => `visitDraft:${school}:${date}`
@@ -60,7 +60,7 @@ export default function SchoolVisit() {
     <div className="max-w-2xl mx-auto space-y-4">
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-2">
         <Link to={`/schools?school=${encodeURIComponent(school)}`} className="text-sm text-blue-600 hover:underline">→ חזרה לבית הספר</Link>
-        <h1 className="text-2xl font-bold text-gray-800">📝 שבלונת ביקור · {school}</h1>
+        <h1 className="text-2xl font-bold text-gray-800">📝 בדיקת דופק · {school}</h1>
         <label className="flex items-center gap-2 text-sm text-gray-600">
           תאריך הביקור
           <input type="date" value={typed ?? date} min="2026-01-01" max="2028-12-31"
@@ -76,15 +76,17 @@ export default function SchoolVisit() {
         )}
       </div>
       {school ? (
-        <VisitForm key={`${school}|${date}|${version}`} school={school} date={date} onReload={() => setVersion(v => v + 1)} />
+        <VisitForm key={`${school}|${date}|${version}`} school={school} date={date} focusTeacher={params.get('teacher')}
+          onReload={() => setVersion(v => v + 1)} />
       ) : <p className="text-center text-gray-500">לא נבחר בית ספר.</p>}
     </div>
   )
 }
 
 async function loadForm(school, date) {
-  const [contactsRes, visits, overrides, teamRows] = await Promise.all([
+  const [contactsRes, visits, overrides, teamRows, taskColumns] = await Promise.all([
     supabase.from('contacts').select('*').order('name'), loadVisits(school), loadScheduleOverrides(), loadTeamRows(school),
+    loadTaskColumns(supabase),
   ])
   if (contactsRes.error) throw contactsRes.error
   const day = visits.filter(v => v.visit_date === date)
@@ -97,14 +99,23 @@ async function loadForm(school, date) {
   return {
     teachers,
     schedule,
+    // The dashboard's task columns that are shown there; each teacher's open ones are listed in the form.
+    taskColumns: taskColumns.filter(c => c.visible !== false),
     lms: studentTeamScores(teamRows, contacts.filter(c => matchingIds.has(c.id)), school, schedule, date),
     prior: visits.filter(v => v.visit_date < date),
     day,
   }
 }
 
-function VisitForm({ school, date, onReload }) {
+function VisitForm({ school, date, focusTeacher, onReload }) {
   const [data, setData] = useState(null)
+  // Opened from a teacher's page (?teacher=<id>): scroll to that teacher once the form is on screen.
+  const scrolled = useRef(false)
+  useEffect(() => {
+    if (!data || !focusTeacher || scrolled.current) return
+    scrolled.current = true
+    setTimeout(() => document.getElementById(`teacher-${focusTeacher}`)?.scrollIntoView({ block: 'start' }), 0)
+  }, [data, focusTeacher])
   const [model, setModel] = useState(null)
   // The saved rows the model was built on (see saveVisit); a restored draft brings its own.
   const [baseline, setBaseline] = useState([])
@@ -302,12 +313,31 @@ function TeacherSection({ teacher, state, data, date, onChange }) {
     onChange(setDiffer(state, teacher.units, differ))
   }
 
-  const openTasks = OPENING_TASKS.filter(task =>
-    !prior.some(v => v.opening?.[task.key]) &&
-    !(task.taskColumnKey && isTaskDone(teacher.contact, { key: task.taskColumnKey })))
+  // The tasks open when the form loaded stay listed after they are ticked, so a wrong tick can be undone.
+  const [contactNow, setContactNow] = useState(teacher.contact)
+  const [savingTask, setSavingTask] = useState(null)
+  const [taskError, setTaskError] = useState('')
+  const openTasks = useMemo(
+    () => data.taskColumns.filter(col => !isTaskDone(teacher.contact, col)),
+    [data.taskColumns, teacher.contact]
+  )
+
+  // Saved at once on the dashboard (not with the visit's save button).
+  async function toggleTask(col) {
+    if (savingTask) return
+    setSavingTask(col.key)
+    setTaskError('')
+    try {
+      setContactNow(await setTaskDone(supabase, teacher.id, col, !isTaskDone(contactNow, col)))
+    } catch (err) {
+      setTaskError('שגיאה בעדכון המשימה: ' + err.message)
+    } finally {
+      setSavingTask(null)
+    }
+  }
 
   return (
-    <Section title={`👩‍🏫 ${teacher.name}`}>
+    <Section id={`teacher-${teacher.id}`} title={`👩‍🏫 ${teacher.name}`}>
       <PaceList teams={data.lms.teams.filter(t => t.teacherId === teacher.id)} date={data.lms.date} />
       {multi && (
         <Question id={`q-${teacher.id}-differ`} text="יש הבדלים מהותיים בין הנבחרות?" previous={previousDiffer(prior)}>
@@ -325,14 +355,24 @@ function TeacherSection({ teacher, state, data, date, onChange }) {
       ))}
       {state.differ !== null && openTasks.length > 0 && (
         <div>
-          <h4 className="text-sm font-semibold text-gray-700 mb-1">משימות פתיחת השנה שעוד לא נסגרו</h4>
-          {openTasks.map(task => (
-            <label key={task.key} className="flex items-center gap-2 text-sm text-gray-700 py-1">
-              <input type="checkbox" className="w-4 h-4" checked={Boolean(state.opening[task.key])}
-                onChange={e => onChange({ ...state, opening: withKey(state.opening, task.key, e.target.checked || undefined) })} />
-              {task.label}
-            </label>
-          ))}
+          <h4 className="text-sm font-semibold text-gray-700 mb-1">
+            משימות פתוחות <span className="font-normal text-xs text-gray-400">· סימון מעדכן מיד את הדשבורד</span>
+          </h4>
+          <ul className="space-y-1">
+            {openTasks.map(col => {
+              const done = isTaskDone(contactNow, col)
+              return (
+                <li key={col.key}>
+                  <label className={`flex items-center gap-2 text-sm py-0.5 ${done ? 'text-gray-400 line-through' : 'text-gray-700'}`}>
+                    <input type="checkbox" className="w-4 h-4" checked={done} disabled={savingTask !== null}
+                      onChange={() => toggleTask(col)} />
+                    {col.label}
+                  </label>
+                </li>
+              )
+            })}
+          </ul>
+          {taskError && <p className="text-sm text-red-600">{taskError}</p>}
         </div>
       )}
     </Section>
@@ -428,9 +468,9 @@ function TeamForm({ teacher, formKey, form, title, data, date, onChange }) {
   )
 }
 
-function Section({ title, children }) {
+function Section({ id, title, children }) {
   return (
-    <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-4">
+    <section id={id} className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-4 scroll-mt-4">
       <h2 className="text-lg font-semibold text-gray-800">{title}</h2>
       {children}
     </section>

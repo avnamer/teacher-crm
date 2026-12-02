@@ -53,7 +53,7 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
             </button>
           )}
           <Link to="/compare" className="px-3 py-1.5 border rounded-lg text-sm text-gray-700 hover:bg-gray-50">השוואה בין בתי ספר</Link>
-          <Link to={visitUrl()} className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700">📝 שבלונת ביקור</Link>
+          <Link to={visitUrl()} className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700">📝 בדיקת דופק</Link>
         </div>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}

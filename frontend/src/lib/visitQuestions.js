@@ -16,10 +16,8 @@ export const PACE_STATUS = { ahead: '🟢 מקדימה', on_time: '🔵 בזמנ
 export const SCALE_HINT = '0 = בכלל לא · 5 = חלק מהתלמידים או חלק מהזמן · 10 = כמעט כולם כמעט תמיד'
 
 export const CREATION_QUESTIONS = [
-  { key: 'creation_in_class', text: 'כמה התלמידים עושים בפועל בשיעור?' },
-  { key: 'creation_independent', text: 'כמה הם עובדים באופן עצמאי?' },
-  { key: 'creation_models', text: 'כמה הם יוצרים מודלים והדפסות?' },
-  { key: 'creation_submissions', text: 'כמה הם מגישים תוצרים?' },
+  { key: 'creation_in_class', text: 'האם התלמידים פעילים בשיעור? מתעניינים, שואלים שאלות ומנסים את האתגרים השונים?' },
+  { key: 'creation_independent', text: 'מידת העבודה העצמאית והמוטיבציה הפנימית של התלמידים' },
 ]
 
 export const ATMOSPHERE_QUESTION = { key: 'atmosphere', text: 'המורה, איזה ציון מ-0 עד 10 מגיע לאווירה בכיתה?' }
@@ -43,15 +41,6 @@ export const STAGE_STATUSES = [
   { value: 'done', label: 'בוצע' },
   { value: 'in_progress', label: 'בתהליך' },
   { value: 'not_started', label: 'לא התחיל' },
-]
-
-// Start-of-year checklist (not scored). Set taskColumnKey to a dashboard task column's key to read
-// the status from it instead of asking.
-export const OPENING_TASKS = [
-  { key: 'open_teams', label: 'העמדת נבחרות (יעד 14.9)', taskColumnKey: null },
-  { key: 'open_lms_users', label: 'משתמשים במערכת הלמידה', taskColumnKey: null },
-  { key: 'open_fusion_users', label: 'רשיונות ומשתמשי Fusion 360 לתלמידים', taskColumnKey: null },
-  { key: 'open_install', label: 'התקנת התוכנה', taskColumnKey: null },
 ]
 
 // LMS courses (besides the current challenge's due units) that count in "teacher LMS usage".

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase.js'
-import { isTaskDone, loadTaskColumns } from '../lib/teachers.js'
+import { isTaskDone, loadTaskColumns, setTaskDone } from '../lib/teachers.js'
 import { STAGES, shownChallenges, resolveSchedule, israelDate, isPlausibleDate } from '../lib/programSchedule.js'
 import {
   CREATION_QUESTIONS, ATMOSPHERE_QUESTION, SCALE_HINT, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS,
@@ -313,7 +313,28 @@ function TeacherSection({ teacher, state, data, date, onChange }) {
     onChange(setDiffer(state, teacher.units, differ))
   }
 
-  const openTasks = data.taskColumns.filter(col => !isTaskDone(teacher.contact, col))
+  // The tasks open when the form loaded stay listed after they are ticked, so a wrong tick can be undone.
+  const [contactNow, setContactNow] = useState(teacher.contact)
+  const [savingTask, setSavingTask] = useState(null)
+  const [taskError, setTaskError] = useState('')
+  const openTasks = useMemo(
+    () => data.taskColumns.filter(col => !isTaskDone(teacher.contact, col)),
+    [data.taskColumns, teacher.contact]
+  )
+
+  // Saved at once on the dashboard (not with the visit's save button).
+  async function toggleTask(col) {
+    if (savingTask) return
+    setSavingTask(col.key)
+    setTaskError('')
+    try {
+      setContactNow(await setTaskDone(supabase, teacher.id, col, !isTaskDone(contactNow, col)))
+    } catch (err) {
+      setTaskError('שגיאה בעדכון המשימה: ' + err.message)
+    } finally {
+      setSavingTask(null)
+    }
+  }
 
   return (
     <Section id={`teacher-${teacher.id}`} title={`👩‍🏫 ${teacher.name}`}>
@@ -334,12 +355,24 @@ function TeacherSection({ teacher, state, data, date, onChange }) {
       ))}
       {state.differ !== null && openTasks.length > 0 && (
         <div>
-          <h4 className="text-sm font-semibold text-gray-700 mb-1">משימות פתוחות</h4>
-          <ul className="flex flex-wrap gap-1.5">
-            {openTasks.map(col => (
-              <li key={col.key} className="px-2 py-0.5 rounded-full text-xs border bg-purple-50 border-purple-200 text-purple-800">{col.label}</li>
-            ))}
+          <h4 className="text-sm font-semibold text-gray-700 mb-1">
+            משימות פתוחות <span className="font-normal text-xs text-gray-400">· סימון מעדכן מיד את הדשבורד</span>
+          </h4>
+          <ul className="space-y-1">
+            {openTasks.map(col => {
+              const done = isTaskDone(contactNow, col)
+              return (
+                <li key={col.key}>
+                  <label className={`flex items-center gap-2 text-sm py-0.5 ${done ? 'text-gray-400 line-through' : 'text-gray-700'}`}>
+                    <input type="checkbox" className="w-4 h-4" checked={done} disabled={savingTask !== null}
+                      onChange={() => toggleTask(col)} />
+                    {col.label}
+                  </label>
+                </li>
+              )
+            })}
           </ul>
+          {taskError && <p className="text-sm text-red-600">{taskError}</p>}
         </div>
       )}
     </Section>

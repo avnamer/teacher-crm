@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase.js'
 import { INTERACTION_TYPES, ASSIGNEE_LABEL, interactionIcon, interactionLabel, isSentMessage } from '../lib/interactions.js'
 import WhatsAppMessageList from '../components/WhatsAppMessageList.jsx'
 import TeamsCard from '../components/TeamsCard.jsx'
-import { isTaskDone, loadTaskColumns, TASK_SOURCE_LABEL } from '../lib/teachers.js'
+import { isTaskDone, loadTaskColumns, setTaskDone, TASK_SOURCE_LABEL } from '../lib/teachers.js'
 import { teacherSchools } from '../lib/teams.js'
 import { israelDate } from '../lib/programSchedule.js'
 
@@ -118,25 +118,13 @@ export default function ContactDetail() {
     }
   }
 
-  // Same write as the dashboard's task cell (Contacts.jsx saveCell): a plain boolean in
-  // custom_fields, with _manual_edit so a later Monday sync doesn't overwrite the mark.
+  // Same write as the dashboard's task cell (Contacts.jsx saveCell) — see setTaskDone.
   async function toggleDashboardTask(col) {
     if (savingTaskKey) return
     setSavingTaskKey(col.key)
     const done = !isTaskDone(contact, col)
     try {
-      // Fresh read, so only these two keys change (see saveContact).
-      const { data: fresh, error: loadErr } = await supabase
-        .from('contacts').select('custom_fields').eq('id', id).single()
-      if (loadErr) throw loadErr
-      const customFields = { ...(fresh.custom_fields || {}), [col.key]: done, _manual_edit: true }
-      const { data, error } = await supabase
-        .from('contacts')
-        .update({ custom_fields: customFields })
-        .eq('id', id)
-        .select()
-        .single()
-      if (error) throw error
+      const data = await setTaskDone(supabase, id, col, done)
       setContact(data)
       setForm(data)
     } catch (err) {

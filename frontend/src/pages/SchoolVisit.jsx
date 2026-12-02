@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase.js'
 import { isTaskDone, loadTaskColumns } from '../lib/teachers.js'
@@ -76,7 +76,8 @@ export default function SchoolVisit() {
         )}
       </div>
       {school ? (
-        <VisitForm key={`${school}|${date}|${version}`} school={school} date={date} onReload={() => setVersion(v => v + 1)} />
+        <VisitForm key={`${school}|${date}|${version}`} school={school} date={date} focusTeacher={params.get('teacher')}
+          onReload={() => setVersion(v => v + 1)} />
       ) : <p className="text-center text-gray-500">לא נבחר בית ספר.</p>}
     </div>
   )
@@ -106,8 +107,15 @@ async function loadForm(school, date) {
   }
 }
 
-function VisitForm({ school, date, onReload }) {
+function VisitForm({ school, date, focusTeacher, onReload }) {
   const [data, setData] = useState(null)
+  // Opened from a teacher's page (?teacher=<id>): scroll to that teacher once the form is on screen.
+  const scrolled = useRef(false)
+  useEffect(() => {
+    if (!data || !focusTeacher || scrolled.current) return
+    scrolled.current = true
+    setTimeout(() => document.getElementById(`teacher-${focusTeacher}`)?.scrollIntoView({ block: 'start' }), 0)
+  }, [data, focusTeacher])
   const [model, setModel] = useState(null)
   // The saved rows the model was built on (see saveVisit); a restored draft brings its own.
   const [baseline, setBaseline] = useState([])
@@ -308,7 +316,7 @@ function TeacherSection({ teacher, state, data, date, onChange }) {
   const openTasks = data.taskColumns.filter(col => !isTaskDone(teacher.contact, col))
 
   return (
-    <Section title={`👩‍🏫 ${teacher.name}`}>
+    <Section id={`teacher-${teacher.id}`} title={`👩‍🏫 ${teacher.name}`}>
       <PaceList teams={data.lms.teams.filter(t => t.teacherId === teacher.id)} date={data.lms.date} />
       {multi && (
         <Question id={`q-${teacher.id}-differ`} text="יש הבדלים מהותיים בין הנבחרות?" previous={previousDiffer(prior)}>
@@ -427,9 +435,9 @@ function TeamForm({ teacher, formKey, form, title, data, date, onChange }) {
   )
 }
 
-function Section({ title, children }) {
+function Section({ id, title, children }) {
   return (
-    <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-4">
+    <section id={id} className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-4 scroll-mt-4">
       <h2 className="text-lg font-semibold text-gray-800">{title}</h2>
       {children}
     </section>

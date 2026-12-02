@@ -5,6 +5,8 @@ import { INTERACTION_TYPES, ASSIGNEE_LABEL, interactionIcon, interactionLabel, i
 import WhatsAppMessageList from '../components/WhatsAppMessageList.jsx'
 import TeamsCard from '../components/TeamsCard.jsx'
 import { isTaskDone, loadTaskColumns, TASK_SOURCE_LABEL } from '../lib/teachers.js'
+import { teacherSchools } from '../lib/teams.js'
+import { israelDate } from '../lib/programSchedule.js'
 
 function daysSince(dateStr) {
   return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000)
@@ -299,7 +301,14 @@ export default function ContactDetail() {
               <span className="text-sm text-gray-400 font-normal">פרטי קשר</span>
             )}
           </button>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {!editing && teacherSchools(contact).map((school, _, all) => (
+              <Link key={school} to={`/schools/visit?school=${encodeURIComponent(school)}&date=${israelDate()}&teacher=${contact.id}`}
+                className="px-3 py-1 border border-blue-600 text-blue-700 rounded-lg text-sm hover:bg-blue-50"
+                title={`בדיקת דופק בבית הספר ${school}`}>
+                📝 בדיקת דופק{all.length > 1 ? ` · ${school}` : ''}
+              </Link>
+            ))}
             {editing ? (
               <>
                 <button onClick={saveContact}

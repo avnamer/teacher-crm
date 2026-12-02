@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
-import { ProgressTrack, RoleColumn, progressText } from './ProgressBars.jsx'
+import { ProgressTrack, RoleColumn, CurrentUnitMark, progressText } from './ProgressBars.jsx'
 import { buildTeams, teamChallengeNames } from '../lib/teamProgress.js'
+import { currentUnit } from '../lib/schoolScores.js'
+import { israelDate } from '../lib/programSchedule.js'
 
 // The per-team view of the challenge program: one table, a row per unit and a column per team, each cell with the
 // same bar as the school view. `rows` = the school's school_team_progress rows (all syncs).
@@ -40,7 +42,7 @@ function Cell({ item, total }) {
   )
 }
 
-function UnitsTable({ columns }) {
+function UnitsTable({ columns, current }) {
   return (
     <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
       <table className="w-full table-fixed text-sm border-collapse" style={{ minWidth: `${13 + columns.length * 11}rem` }}>
@@ -57,10 +59,13 @@ function UnitsTable({ columns }) {
           </tr>
         </thead>
         <tbody>
-          {tableRows(columns).map(row => (
-            <tr key={row.key} className="border-b border-gray-100 last:border-0">
-              <th scope="row" className={`sticky right-0 z-10 bg-white p-2 text-right text-gray-700 ${row.key === 'summary' ? 'font-semibold' : 'font-normal'}`}>
+          {tableRows(columns).map(row => {
+            const now = Boolean(current) && row.key === `unit:${current.label}`
+            return (
+            <tr key={row.key} className={`border-b border-gray-100 last:border-0 ${now ? 'bg-amber-50' : ''}`}>
+              <th scope="row" className={`sticky right-0 z-10 ${now ? 'bg-amber-50' : 'bg-white'} p-2 text-right text-gray-700 ${row.key === 'summary' ? 'font-semibold' : 'font-normal'}`}>
                 {row.label}
+                {now && <CurrentUnitMark target={current.target} />}
               </th>
               {columns.map(c => (
                 <td key={c.key} className="px-3 py-2 align-bottom border-r border-gray-100">
@@ -68,7 +73,8 @@ function UnitsTable({ columns }) {
                 </td>
               ))}
             </tr>
-          ))}
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -92,11 +98,12 @@ function TeacherExtras({ team }) {
   )
 }
 
-export default function TeamProgress({ rows, teachers, school, role }) {
-  const { teams, multiTeamTeachers } = useMemo(() => buildTeams(rows, teachers, school), [rows, teachers, school])
+export default function TeamProgress({ rows, teachers, school, role, schedule }) {
+  const { teams } =useMemo(() => buildTeams(rows, teachers, school), [rows, teachers, school])
   const courses = useMemo(() => teamChallengeNames(teams), [teams])
   const [picked, setPicked] = useState('')
   const course = courses.includes(picked) ? picked : courses[0]
+  const current = role === 'students' && schedule ? currentUnit(rows, schedule, course, israelDate()) : null
 
   // The file has a teacher row only in one team of a teacher with several teams, so those teams get no column here.
   const shown = role === 'teachers' ? teams.filter(t => t.hasTeacherRows) : teams
@@ -110,14 +117,6 @@ export default function TeamProgress({ rows, teachers, school, role }) {
     data: challengeOf(t.progress, course)?.[role],
     barTotal: t.totals[role],
   }))
-  const totalColumns = multiTeamTeachers.map(m => ({
-    key: m.owner,
-    title: m.label,
-    subtitle: `סה״כ נבחרות ${m.numbers.join(', ')}`,
-    note: `${m.totals.students} תלמידים`,
-    data: challengeOf(m.progress, course)?.students,
-    barTotal: m.totals.students,
-  }))
 
   return (
     <div className="space-y-4">
@@ -127,13 +126,7 @@ export default function TeamProgress({ rows, teachers, school, role }) {
           {courses.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
       )}
-      <UnitsTable columns={columns} />
-      {role === 'students' && totalColumns.length > 0 && (
-        <div className="space-y-2">
-          <h4 className="text-sm font-semibold text-gray-800">סיכום למורה עם כמה נבחרות</h4>
-          <UnitsTable columns={totalColumns} />
-        </div>
-      )}
+      <UnitsTable columns={columns} current={current} />
       {role === 'teachers' && shown.map(t => <TeacherExtras key={t.number} team={t} />)}
       <p className="text-xs text-gray-400">מספר הנבחרת ושם המורה מגיעים ממערכת הלמידה. אצל מורה עם כמה נבחרות, מספרי התלמידים מה-CRM מותאמים לפי הסדר.</p>
     </div>

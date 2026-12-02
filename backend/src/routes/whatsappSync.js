@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { createClient } from '@supabase/supabase-js'
 import { requireExtensionToken } from '../middleware/extensionAuth.js'
 import { mergeWhatsAppMessages, findRetryCandidates } from '../services/whatsappMerge.js'
+import { saveCursor } from '../services/whatsappCursor.js'
 import { extractAndSaveWhatsAppTasks } from '../services/whatsappTasks.js'
 import { extractManagementTasks, loadManagementSettings, extractPrivateManagementTasks } from '../services/managementTasks.js'
 import { transcribeAudio } from '../services/transcribeAudio.js'
@@ -116,14 +117,14 @@ router.post('/messages', async (req, res) => {
     console.log('[whatsapp-sync/messages] DEBUG cursorTimestamp=', cursorTimestamp, 'firstUnresolvedVoice=', firstUnresolvedVoice?.messageId?.slice(0, 10))
 
     if (cursorTimestamp) {
-      const { data: contact } = await supabase.from('contacts').select('custom_fields').eq('id', contactId).single()
-      const customFields = contact?.custom_fields || {}
-      if (source === 'dm') {
-        customFields.whatsappLastMessageAt = cursorTimestamp
-      } else {
-        customFields.whatsappLastGroupMessageAt = { ...(customFields.whatsappLastGroupMessageAt || {}), [groupId]: cursorTimestamp }
+      // Not fatal: the messages are already saved, and with the old cursor the next sync
+      // reads them again and skips them as duplicates. Failing the request here would
+      // also skip task extraction for them, for good.
+      try {
+        await saveCursor(supabase, { contactId, source, groupId, timestamp: cursorTimestamp })
+      } catch (err) {
+        console.error('[whatsapp-sync/messages] cursor not saved, the next sync reads these messages again:', contactId, err)
       }
-      await supabase.from('contacts').update({ custom_fields: customFields }).eq('id', contactId)
     }
 
     if (duplicatesSkipped > 0) {

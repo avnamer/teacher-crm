@@ -12,6 +12,21 @@
 
 export const MAX_TEAMS = 3
 
+/** A stable team id (visit answers are tied to it; list position changes when a team is deleted). */
+export const newTeamId = () => Math.random().toString(36).slice(2, 10)
+
+/**
+ * A unique id for every row of a teams list being written. A row keeps its own id; one without takes the id
+ * that `current` (the saved teams, freshly read) has at the row's original `index`; otherwise it gets a new one.
+ */
+export function assignTeamIds(rows, current = []) {
+  const taken = new Set()
+  const claim = id => (id && !taken.has(id) ? (taken.add(id), id) : null)
+  // Own ids first, so a fallback by position never takes an id that a later row already has.
+  const own = rows.map(r => claim(r.id))
+  return rows.map((r, i) => own[i] || claim(current[r.index]?.id) || claim(newTeamId()))
+}
+
 // The grades a team can be marked with. A team can combine several (a mixed-age
 // class), so `grades` is an array — toggle buttons on the teacher page, no free text.
 export const GRADES = ["ז'", "ח'", "ט'"]
@@ -75,6 +90,25 @@ export function formatTeam(team) {
   const n = studentCount(team)
   if (!n) return grade
   return `${grade} (${n === 1 ? 'תלמיד אחד' : `${n} תלמידים`})`
+}
+
+/** The team's number in the LMS, as chosen on the teacher's page, or null. */
+export function lmsTeamOf(team) {
+  const n = Number(team?.lmsTeam)
+  return Number.isInteger(n) && n > 0 ? n : null
+}
+
+/**
+ * The name of each of a teacher's teams (without the teacher's name): class and study days.
+ * Teams that would get the same name are also numbered by their place in the list.
+ */
+export function teamNames(teams) {
+  const base = teams.map(team => {
+    const grade = gradesOf(team).join('+')
+    const days = Object.keys(planOf(team?.schedule)).map(Number).sort((a, b) => a - b).map(d => DAYS[d])
+    return `${grade ? `כיתה ${grade}` : 'ללא כיתה'} · ${days.length ? `יום ${days.join(', ')}` : 'ללא יום לימוד'}`
+  })
+  return base.map((name, i) => (base.indexOf(name) === base.lastIndexOf(name) ? name : `${name} · נבחרת ${i + 1}`))
 }
 
 /** Every school name in use — teachers' primary schools and their teams' schools. */

@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
+import { requireOwner } from './src/middleware/ownerAuth.js'
 import googleRouter from './src/routes/google.js'
 import meetingsRouter from './src/routes/meetings.js'
 import voiceLogRouter from './src/routes/voiceLog.js'
@@ -15,7 +16,7 @@ const PORT = process.env.PORT || 3001
 // ALLOWED_ORIGINS (comma-separated) in the environment to override in prod.
 // Note: CORS is enforced by the browser, so this blocks other *web pages* from
 // calling the API with a victim's session — it is not a substitute for real
-// auth against scripted (non-browser) requests. See docs/TODO.md.
+// auth against scripted (non-browser) requests; that's requireOwner below.
 const ALLOWED_ORIGINS = (
   process.env.ALLOWED_ORIGINS ||
   'https://comforting-pegasus-780af0.netlify.app,http://localhost:5173'
@@ -42,10 +43,12 @@ app.use(
 app.use(express.json({ limit: '20mb' }))
 
 app.use('/api/google', googleRouter)
-app.use('/api/meetings', meetingsRouter)
-app.use('/api/voice-log', voiceLogRouter)
-app.use('/api/whatsapp', whatsappRouter)
-app.use('/api/school-location', schoolLocationRouter)
+// requireOwner: the owner's login token is required. /api/google guards its routes
+// one by one (routes/google.js). Any new route group needs requireOwner here.
+app.use('/api/meetings', requireOwner, meetingsRouter)
+app.use('/api/voice-log', requireOwner, voiceLogRouter)
+app.use('/api/whatsapp', requireOwner, whatsappRouter)
+app.use('/api/school-location', requireOwner, schoolLocationRouter)
 // No CORS entry needed for this one: the extension's background worker calls it
 // with host_permissions declared in its manifest, which exempts it from CORS
 // entirely (unlike a content script or a web page). Auth here is the shared

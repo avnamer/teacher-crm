@@ -35,6 +35,22 @@ export function isTaskDone(contact, col) {
   return Boolean(value) && value !== 'לא הוגש'
 }
 
+/**
+ * Marks a task column done / not done on a contact — the same write as the dashboard's task cell: a plain boolean in
+ * custom_fields, with _manual_edit so a later Monday sync doesn't overwrite the mark. custom_fields is read fresh so
+ * only these two keys change (other writers, like the WhatsApp sync, use the same column). Returns the updated row.
+ */
+export async function setTaskDone(supabase, contactId, col, done) {
+  const { data: fresh, error: loadErr } = await supabase
+    .from('contacts').select('custom_fields').eq('id', contactId).single()
+  if (loadErr) throw loadErr
+  const customFields = { ...(fresh.custom_fields || {}), [col.key]: done, _manual_edit: true }
+  const { data, error } = await supabase
+    .from('contacts').update({ custom_fields: customFields }).eq('id', contactId).select().single()
+  if (error) throw error
+  return data
+}
+
 /** The task columns out of a full column config. */
 export function taskColumnsFrom(columns) {
   return (columns || []).filter(c => c.source === 'task')

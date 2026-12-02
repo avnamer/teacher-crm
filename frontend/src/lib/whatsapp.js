@@ -16,6 +16,7 @@
 
 import { useState, useEffect } from 'react'
 import { supabase } from './supabase.js'
+import { backendFetch } from './api.js'
 import { loadMondayDays, mondayDayOf, formatMondayDate, formatArrivalStatus } from './mondayDays.js'
 import { teacherSchools } from './teams.js'
 import { isTaskDone } from './teachers.js'
@@ -116,10 +117,7 @@ export const MANUAL_DRIVER = {
 /** Ask the backend which driver is active; fall back to manual when it isn't there. */
 export async function fetchDriver() {
   try {
-    const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'
-    const res = await fetch(`${backendUrl}/api/whatsapp/status`)
-    if (!res.ok) return MANUAL_DRIVER
-    const data = await res.json()
+    const data = await backendFetch('/api/whatsapp/status')
     return {
       status: data.status || 'manual',
       driver: data.driver || 'manual',

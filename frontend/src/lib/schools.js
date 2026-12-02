@@ -42,15 +42,16 @@ function escapeRegExp(s) {
 }
 
 /** Whole-word mention, allowing the one-letter Hebrew prefixes ("לרינה", "ברינה", "ושרה"). */
-function mentionsWord(text, word) {
+function mentionsWord(text, word, maxPrefixes = 1) {
   const w = normalize(word)
   if (w.length < 2) return false
-  return new RegExp(`(^|[^\\u0590-\\u05FF])[ולבהמש]?${escapeRegExp(w)}($|[^\\u0590-\\u05FF])`).test(normalize(text))
+  return new RegExp(`(^|[^\\u0590-\\u05FF])[ולבהמש]{0,${maxPrefixes}}${escapeRegExp(w)}($|[^\\u0590-\\u05FF])`).test(normalize(text))
 }
 
+// Whole words only — the short name 'חט"ב ב' must not match inside 'חט"ב בטייבה'.
 function mentionsSchool(text, school) {
   const core = schoolCore(school)
-  return core.length >= 3 && normalize(text).replace(/-/g, ' ').includes(core)
+  return core.length >= 3 && mentionsWord(normalize(text).replace(/-/g, ' '), core, 2)
 }
 
 // ─── Section B: main (dashboard) tasks ──────────────────────────────────────
@@ -147,7 +148,9 @@ function adminTaskSource(task) {
  * keeps the teacher it came from — so those follow that teacher's school. Only tasks
  * dictated straight to the admin ("משימה לעצמי") or typed into "המשימות שלי" carry no
  * link; they're matched by the school's name, or a teacher's name, in the task text.
- * A first name alone only counts if no other teacher shares it.
+ * A first name alone only counts if no other teacher shares it. The review task that
+ * monday-trips-sync adds (monday_trips_log) lists every trip destination, so the
+ * schools named in it don't make it a school task — it's never listed under a school.
  *
  * Returns [{ task, teacherNames, matchedBy: 'link' | 'text', source }].
  */
@@ -166,7 +169,7 @@ export function adminTasksForSchool(tasks, { school, teachers, allTeachers }) {
 
   const result = []
   for (const task of tasks) {
-    if (task.done) continue
+    if (task.done || task.monday_trips_log) continue
     const source = adminTaskSource(task)
     if (task.kind === 'teacher') {
       const linked = (task.teachers || []).filter(t => teacherById[t.id])

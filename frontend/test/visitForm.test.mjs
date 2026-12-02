@@ -54,12 +54,12 @@ test('previous answers: one value when equal, labelled when they differ', () => 
 test('completeness: everything counts until a teacher is touched', () => {
   const m = initialModel(list, [])
   const c = completeness({ model: m, teachers: list, prior: [], schedule, date })
-  // dana: differ question only; ron: 5 scales + 4 due stages; equipment: 4
-  assert.equal(c.total, 14)
+  // dana: differ question only; ron: 3 scales + 4 due stages; equipment: 4
+  assert.equal(c.total, 12)
   assert.equal(c.answered, 0)
   m.teachers.r.forms.all.answers.atmosphere = 8
   const c2 = completeness({ model: m, teachers: list, prior: [], schedule, date })
-  assert.equal(c2.total, 13)
+  assert.equal(c2.total, 11)
   assert.equal(c2.answered, 1)
 })
 
@@ -67,7 +67,7 @@ test('stages closed earlier are not asked again', () => {
   const m = initialModel(list, [])
   m.teachers.r.forms.all.answers.atmosphere = 8
   const prior = [rec({ contact_id: 'r', stages: { 1: { brief: 'done' } } })]
-  assert.equal(completeness({ model: m, teachers: list, prior, schedule, date }).total, 12)
+  assert.equal(completeness({ model: m, teachers: list, prior, schedule, date }).total, 10)
 })
 
 test('records: untouched teachers are skipped, closed stages carried, opening once', () => {

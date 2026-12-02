@@ -65,7 +65,7 @@ test('teacher units: one per team, or one for a teacher without teams', () => {
 test('school score weights teams by students; separate team records', () => {
   const visits = [
     rec({ team_id: 't1', answers: { atmosphere: 2 } }),
-    rec({ team_id: 't2', answers: { atmosphere: 10, creation_models: 6 } }),
+    rec({ team_id: 't2', answers: { atmosphere: 10, creation_in_class: 6 } }),
   ]
   const s = schoolScores({ school: SCHOOL, teachers: [dana], visits, teamRows: [], schedule, date: '2026-11-29' })
   assert.equal(s.atmosphere.value, 8)
@@ -77,7 +77,7 @@ test('school score weights teams by students; separate team records', () => {
 
 test('a combined record applies to all teams, and older data fills axes the newer one lacks', () => {
   const visits = [
-    rec({ visit_date: '2026-11-01', answers: { creation_models: 4, atmosphere: 4 } }),
+    rec({ visit_date: '2026-11-01', answers: { creation_in_class: 4, atmosphere: 4 } }),
     rec({ answers: { atmosphere: 9 } }),
     rec({ contact_id: null, answers: { equipment_care: 'yes', equipment_internet: 'partial' } }),
   ]

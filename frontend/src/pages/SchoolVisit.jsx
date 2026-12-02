@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase.js'
-import { isTaskDone } from '../lib/teachers.js'
+import { isTaskDone, loadTaskColumns } from '../lib/teachers.js'
 import { STAGES, shownChallenges, resolveSchedule, israelDate, isPlausibleDate } from '../lib/programSchedule.js'
 import {
   CREATION_QUESTIONS, ATMOSPHERE_QUESTION, SCALE_HINT, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS,
-  STAGE_STATUSES, OPENING_TASKS, PACE_STATUS,
+  STAGE_STATUSES, PACE_STATUS,
 } from '../lib/visitQuestions.js'
 import { teacherUnits, newestFirst, studentTeamScores } from '../lib/schoolScores.js'
 import {
@@ -83,8 +83,9 @@ export default function SchoolVisit() {
 }
 
 async function loadForm(school, date) {
-  const [contactsRes, visits, overrides, teamRows] = await Promise.all([
+  const [contactsRes, visits, overrides, teamRows, taskColumns] = await Promise.all([
     supabase.from('contacts').select('*').order('name'), loadVisits(school), loadScheduleOverrides(), loadTeamRows(school),
+    loadTaskColumns(supabase),
   ])
   if (contactsRes.error) throw contactsRes.error
   const day = visits.filter(v => v.visit_date === date)
@@ -97,6 +98,8 @@ async function loadForm(school, date) {
   return {
     teachers,
     schedule,
+    // The dashboard's task columns that are shown there; each teacher's open ones are listed in the form.
+    taskColumns: taskColumns.filter(c => c.visible !== false),
     lms: studentTeamScores(teamRows, contacts.filter(c => matchingIds.has(c.id)), school, schedule, date),
     prior: visits.filter(v => v.visit_date < date),
     day,
@@ -302,9 +305,7 @@ function TeacherSection({ teacher, state, data, date, onChange }) {
     onChange(setDiffer(state, teacher.units, differ))
   }
 
-  const openTasks = OPENING_TASKS.filter(task =>
-    !prior.some(v => v.opening?.[task.key]) &&
-    !(task.taskColumnKey && isTaskDone(teacher.contact, { key: task.taskColumnKey })))
+  const openTasks = data.taskColumns.filter(col => !isTaskDone(teacher.contact, col))
 
   return (
     <Section title={`👩‍🏫 ${teacher.name}`}>
@@ -325,14 +326,12 @@ function TeacherSection({ teacher, state, data, date, onChange }) {
       ))}
       {state.differ !== null && openTasks.length > 0 && (
         <div>
-          <h4 className="text-sm font-semibold text-gray-700 mb-1">משימות פתיחת השנה שעוד לא נסגרו</h4>
-          {openTasks.map(task => (
-            <label key={task.key} className="flex items-center gap-2 text-sm text-gray-700 py-1">
-              <input type="checkbox" className="w-4 h-4" checked={Boolean(state.opening[task.key])}
-                onChange={e => onChange({ ...state, opening: withKey(state.opening, task.key, e.target.checked || undefined) })} />
-              {task.label}
-            </label>
-          ))}
+          <h4 className="text-sm font-semibold text-gray-700 mb-1">משימות פתוחות</h4>
+          <ul className="flex flex-wrap gap-1.5">
+            {openTasks.map(col => (
+              <li key={col.key} className="px-2 py-0.5 rounded-full text-xs border bg-purple-50 border-purple-200 text-purple-800">{col.label}</li>
+            ))}
+          </ul>
         </div>
       )}
     </Section>

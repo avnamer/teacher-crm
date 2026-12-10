@@ -52,6 +52,17 @@ asking more often returns the same "נכון ל" timestamp — that is expected,
 8. Close the Chrome tab you opened. Tell the user: rows imported, "נכון ל" date, and that the app
    (Schools page) reads the table — nothing to deploy (data only, no code change, no Netlify credits).
 
+## Every sync: ask what else she has (user's standing request, 2026-12-10)
+After sending the CSV prompt, send this in the thread of the user's 29.11 question
+"איזה עוד מידע את יכולה לתת לי…" (the user authorized it for every sync):
+
+> עודכנת מאז. פרטי בבקשה את רשימת סוגי המידע העדכנית שאת יכולה לתת לי על בתי הספר שלי (תלת מימד, ליגת מרכז), ולכל סוג: באיזו רמה (בית ספר, נבחרת, מורה, יחידה), נכון לאיזה תאריך, ואם אפשר לקבל אותו בקובץ CSV. צייני מה חדש לעומת התשובה הקודמת שלך. בנוסף תני לי: כמה תלמידים בכל בית ספר ונבחרת הגישו כל אחד מחלקי האתגר. בלי שמות או פרטים אישיים של תלמידים.
+
+Compare her answer with [gaya-capabilities.md](gaya-capabilities.md). Tell the user what is **new**, then
+**consult before storing anything new**: is it relevant, and if so how and where on the site. Don't build
+or import new kinds of data without that decision. Record it in the list. Do this even when the CSV data
+did not change.
+
 ## Notes
 - By-team files write two tables: `school_team_progress` (everything) and `school_challenge_progress` (school sum, אתגר courses only). Teacher first names come from the LMS and are matched to CRM teachers in the app; if the Schools page shows "לא נמצא מורה מתאים ב-CRM", the CRM name differs from the file.
 - Since about 2026-11-26 Gaya may append "The files could not be attached" — the link in her message still works.

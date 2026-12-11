@@ -72,10 +72,18 @@ export const loadTeamRows = school => optional(fetchAll(() => {
   return school ? query.eq('school', school) : query
 }))
 
+/** The LMS's usage figures per team (logins, completion, submissions, videos); all schools, or only `school`. */
+export const loadTeamMetrics = school => optional(fetchAll(() => {
+  const query = supabase.from('school_team_metrics').select('*')
+    .order('as_of', { ascending: false }).order('school').order('team').order('challenge')
+  return school ? query.eq('school', school) : query
+}))
+
 /** Everything schoolScores() needs except the teachers. */
 export async function loadScoreData() {
-  const [visits, teamRows, overrides] = await Promise.all([loadVisits(), loadTeamRows(), loadScheduleOverrides()])
-  return { visits, teamRows, schedule: resolveSchedule(overrides) }
+  const [visits, teamRows, teamMetrics, overrides] = await Promise.all(
+    [loadVisits(), loadTeamRows(), loadTeamMetrics(), loadScheduleOverrides()])
+  return { visits, teamRows, teamMetrics, schedule: resolveSchedule(overrides) }
 }
 
 const hasBadIds = teams => teams.some(t => !t.id) || new Set(teams.map(t => t.id)).size < teams.length

@@ -10,7 +10,7 @@ import { AXES, CREATION_QUESTIONS, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS, TEACH
 
 export const STALE_DAYS = 42
 export const PACE_RATIO = 0.3 // a team reached a unit when this share of its students entered it
-export const SCOPE_RATIO = 0.8 // a unit gets the full scope score at this share
+export const SCOPE_RATIO = 0.8 // usage and unit completion get the full score at this share of the team
 export const LATE_WEEK_PENALTY = 6 // points per full study week late: three rings of the star
 const NONE = { value: null, date: null }
 
@@ -172,22 +172,66 @@ function lmsTeams(rows, teachers, school) {
   })
 }
 
+const shareScore = (count, students) => (Number.isFinite(count) ? 10 * Math.min(1, count / students / SCOPE_RATIO) : null)
+
 /**
- * Pace and scope of every LMS team of one school: { date, teams: [{ number, teacherId, label, students,
- * pace, scope, status: 'ahead'|'on_time'|'late', unitsBehind }] }. `rows` = the school's school_team_progress
- * rows (any snapshots). Targets are measured on the snapshot's day, so an old sync doesn't make a team late.
+ * One team's scores from the LMS's usage figures (a school_team_metrics row):
+ *   scope      = students who logged in during the last 14 days; 80% of the team = 10
+ *   completion = the due units the students completed (not just opened); 80% in each = 10
+ *   submission = students who submitted; the whole team = 10
+ *   depth      = videos watched (average without the lowest third) out of the videos in the challenge
+ * `due` = { number, units: [unit numbers] } or null. A figure the LMS didn't give is null, never 0.
  */
-export function studentTeamScores(rows, teachers, school, schedule, date) {
-  const empty = { date: null, teams: [] }
+function metricScores(row, students, due) {
+  if (!row) return { scope: null, completion: null, submission: null, depth: null, videos: null, videosTotal: null, seconds: null }
+  const done = due && due.number === row.challenge ? due.units.map(u => shareScore(row.completed?.[u], students)) : []
+  const videos = row.avg_videos === null || row.avg_videos === undefined ? null : Number(row.avg_videos)
+  return {
+    scope: round1(shareScore(row.logged_14d, students)),
+    completion: round1(mean(done.filter(v => v !== null))),
+    submission: Number.isFinite(row.submitted) ? round1(10 * Math.min(1, row.submitted / students)) : null,
+    depth: videos !== null && row.total_videos > 0 ? round1(10 * Math.min(1, videos / row.total_videos)) : null,
+    videos,
+    videosTotal: row.total_videos || null,
+    seconds: row.avg_seconds === null || row.avg_seconds === undefined ? null : Number(row.avg_seconds),
+  }
+}
+
+const unitNumber = label => {
+  const m = /יחידה\s*0*(\d+)/.exec(label || '')
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * The student scores of every LMS team of one school: { date, usageDate, teams: [{ number, teacherId, label,
+ * students, pace, status: 'ahead'|'on_time'|'late', unitsBehind, scope, completion, submission, depth, videos,
+ * videosTotal, seconds }] }. `rows` = the school's school_team_progress rows (any snapshots) — they give the pace
+ * and which teams exist; `metrics` = its school_team_metrics rows, which give everything from `scope` on.
+ * Targets are measured on the snapshot's day, so an old sync doesn't make a team late.
+ */
+export function studentTeamScores(rows, teachers, school, schedule, date, metrics = []) {
+  const empty = { date: null, usageDate: null, teams: [] }
   const snapshot = latestSnapshot(rows.filter(r => r.role === 'students'), date)
   if (!snapshot.asOf) return empty
   const day = snapshotDay(snapshot.asOf)
   const due = dueUnits(schedule, snapshot.rows, day)
-  if (!due) return empty
-  const challenge = schedule.find(c => c.number === due.number)
-  const targets = unitDueDates(challenge, sortedPositions(challengeUnitRows(snapshot.rows, due.number)))
+  const usage = latestSnapshot(metrics, date)
+  const usageDay = usage.asOf ? snapshotDay(usage.asOf) : null
+  if (!due && !usageDay) return empty
+  const challenge = due && schedule.find(c => c.number === due.number)
+  const targets = due && unitDueDates(challenge, sortedPositions(challengeUnitRows(snapshot.rows, due.number)))
+  // The usage rows name their units by number (01..06), the progress rows by position.
+  const usageDue = usageDay ? dueUnits(schedule, snapshot.rows, usageDay) : null
+  const usageUnits = usageDue && {
+    number: usageDue.number,
+    units: challengeUnitRows(snapshot.rows, usageDue.number)
+      .filter(r => usageDue.positions.includes(r.position))
+      .map(r => unitNumber(r.unit))
+      .filter((u, i, all) => u !== null && all.indexOf(u) === i),
+  }
 
-  const teams = lmsTeams(snapshot.rows, teachers, school).filter(t => t.students > 0).map(team => {
+  const paceOf = team => {
+    if (!due) return { pace: null, status: null, unitsBehind: 0 }
     const shares = {}
     for (const r of challengeUnitRows(team.rows, due.number)) shares[r.position] = Math.min(1, r.entered / team.students)
     // The furthest unit reached decides the pace; a skipped earlier unit only lowers the scope.
@@ -199,19 +243,23 @@ export function studentTeamScores(rows, teachers, school, schedule, date) {
     const neverStarted = behind.length > 0 && !team.rows.some(r =>
       challengeNumber(r.challenge) > 0 && r.unit !== r.challenge && r.entered / team.students >= PACE_RATIO)
     return {
-      number: team.number,
-      teacherId: team.teacher?.id || null,
-      label: team.label,
-      crmIndex: team.crmIndex,
-      teamName: team.teamName,
-      students: team.students,
       pace: neverStarted ? 0 : lateScore(weeks),
-      scope: round1(10 * mean(due.positions.map(p => Math.min(1, (shares[p] || 0) / SCOPE_RATIO)))),
       status: behind.length ? 'late' : reached > -1 && targets[reached] >= day ? 'ahead' : 'on_time',
       unitsBehind: behind.length,
     }
-  })
-  return teams.length ? { date: day, teams } : empty
+  }
+
+  const teams = lmsTeams(snapshot.rows, teachers, school).filter(t => t.students > 0).map(team => ({
+    number: team.number,
+    teacherId: team.teacher?.id || null,
+    label: team.label,
+    crmIndex: team.crmIndex,
+    teamName: team.teamName,
+    students: team.students,
+    ...paceOf(team),
+    ...metricScores(usage.rows.find(r => r.team === team.number), team.students, usageUnits),
+  }))
+  return teams.length ? { date: day, usageDate: usageDay, teams } : empty
 }
 
 /** `rows` = school_team_progress rows of this school (any snapshots). */
@@ -238,16 +286,24 @@ export function teacherLmsScore(teacher, rows, teachers, schedule, date) {
   return { value: round1((10 * count) / required.size), date: day }
 }
 
-/** Pace or scope ('pace' / 'scope') of some LMS teams, weighted by their students. */
+/** One figure ('pace', 'scope', …) of some LMS teams, weighted by their students. Teams without it don't count. */
 function lmsAxis(teams, key, date) {
+  const known = teams.filter(t => t[key] !== null && t[key] !== undefined)
   return {
-    value: round1(weightedAverage(teams.map(t => ({ value: t[key], weight: t.students })))),
-    date: teams.length ? date : null,
+    value: round1(weightedAverage(known.map(t => ({ value: t[key], weight: t.students })))),
+    date: known.length ? date : null,
   }
 }
 
+// Star axis -> team figure. All but the pace come from school_team_metrics, which has its own date.
+const LMS_AXES = { studentPace: 'pace', studentScope: 'scope', completion: 'completion', submission: 'submission', depth: 'depth' }
+
+const lmsAxisScores = (students, teams) => Object.fromEntries(Object.entries(LMS_AXES).map(
+  ([axis, key]) => [axis, lmsAxis(teams, key, key === 'pace' ? students.date : students.usageDate)]
+))
+
 /** `teachers` = the school's teachers; visits/rows may include other schools. */
-export function schoolScores({ school, teachers, visits, teamRows, schedule, date }) {
+export function schoolScores({ school, teachers, visits, teamRows, teamMetrics = [], schedule, date }) {
   const own = visits.filter(v => v.school === school)
   const units = teachers.flatMap(t => teacherUnits(t, school))
   const myTeamRows = teamRows.filter(r => r.school === school)
@@ -260,13 +316,11 @@ export function schoolScores({ school, teachers, visits, teamRows, schedule, dat
     teacherItems.push({ value: score.value, weight, date: score.date })
   }
 
-  const students = studentTeamScores(myTeamRows, teachers, school, schedule, date)
-  const studentAxis = key => lmsAxis(students.teams, key, students.date)
+  const students = studentTeamScores(myTeamRows, teachers, school, schedule, date, teamMetrics.filter(r => r.school === school))
 
   return {
     schedule: visitAxis(own, units, date, r => scheduleScore(schedule, r.stages, r.visit_date)),
-    studentPace: studentAxis('pace'),
-    studentScope: studentAxis('scope'),
+    ...lmsAxisScores(students, students.teams),
     teacherLms: { value: round1(weightedAverage(teacherItems)), date: oldest(teacherItems.map(i => i.date)) },
     creation: visitAxis(own, units, date, creationValue),
     atmosphere: visitAxis(own, units, date, atmosphereValue),
@@ -281,10 +335,10 @@ export function schoolScores({ school, teachers, visits, teamRows, schedule, dat
  * While a team still needs its LMS number chosen, its pace and scope are the school's average and
  * `schoolAverage` is true, so the page can say so.
  */
-export function teamStarScores({ school, teachers, visits, teamRows, schedule, date }) {
+export function teamStarScores({ school, teachers, visits, teamRows, teamMetrics = [], schedule, date }) {
   const own = visits.filter(v => v.school === school)
   const myTeamRows = teamRows.filter(r => r.school === school)
-  const students = studentTeamScores(myTeamRows, teachers, school, schedule, date)
+  const students = studentTeamScores(myTeamRows, teachers, school, schedule, date, teamMetrics.filter(r => r.school === school))
   const equipment = equipmentScore(own, date)
 
   return teachers.flatMap(teacher => {
@@ -294,7 +348,6 @@ export function teamStarScores({ school, teachers, visits, teamRows, schedule, d
     return teacherUnits(teacher, school).map((unit, index) => {
       const mine = crmCount ? linked.filter(t => t.crmIndex === index) : linked
       const schoolAverage = !mine.length && linked.some(t => t.crmIndex === null)
-      const studentAxis = key => lmsAxis(schoolAverage ? students.teams : mine, key, students.date)
       return {
         key: `${teacher.id}:${index}`,
         teacherId: teacher.id,
@@ -302,8 +355,7 @@ export function teamStarScores({ school, teachers, visits, teamRows, schedule, d
         schoolAverage,
         scores: {
           schedule: visitAxis(own, [unit], date, r => scheduleScore(schedule, r.stages, r.visit_date)),
-          studentPace: studentAxis('pace'),
-          studentScope: studentAxis('scope'),
+          ...lmsAxisScores(students, schoolAverage ? students.teams : mine),
           teacherLms,
           creation: visitAxis(own, [unit], date, creationValue),
           atmosphere: visitAxis(own, [unit], date, atmosphereValue),

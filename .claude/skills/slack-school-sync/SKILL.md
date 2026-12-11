@@ -63,6 +63,17 @@ Compare her answer with [gaya-capabilities.md](gaya-capabilities.md). Tell the u
 or import new kinds of data without that decision. Record it in the list. Do this even when the CSV data
 did not change.
 
+## Usage figures (star axes) — ask at every sync (user decision 2026-12-10)
+After the progress CSV, send in the same thread as the "what else do you have" question:
+
+> אני צריך בקובץ CSV, לבתי הספר שלי לפי נבחרת (תלת מימד, ליגת מרכז): (1) כמה תלמידים נכנסו למערכת ב-14 הימים האחרונים. (2) לכל יחידה באתגר: כמה תלמידים השלימו אותה. (3) כמה תלמידים הגישו (מספר, לא אחוז). (4) ממוצע לנבחרת של מספר הסרטונים שנצפו לתלמיד ושל הזמן בדף לתלמיד, אחרי הורדת שליש התלמידים עם השימוש הנמוך ביותר, וכמה סרטונים יש בסך הכל. אם משהו לא אפשרי, כתבי מה, למה, ומה גיא צריך להוסיף. בלי שמות או פרטים אישיים של תלמידים.
+
+She usually can't attach it: her link needs a monday login. Reply "הקישור לא נפתח" and she pastes the CSV as text
+in the message; save it to the scratchpad. Header: `school_number,school,team,students_registered,students_logged_in_last_14_days,completed_intro,completed_u01..u06,students_submitted,students_dropped_lowest_third,avg_videos_watched_per_student,avg_seconds_on_page_per_student,total_videos_in_challenge`.
+It has no date column — take "נכון ל" from her message:
+`node scripts/import-school-progress.mjs <file.csv> --as-of "dd.mm.yyyy hh:mm" [--apply]` -> table `school_team_metrics`.
+Check that the sum of the 14-day column matches the total she states. Challenge 1 only for now (`challenge: 1` in the script).
+
 ## Notes
 - By-team files write two tables: `school_team_progress` (everything) and `school_challenge_progress` (school sum, אתגר courses only). Teacher first names come from the LMS and are matched to CRM teachers in the app; if the Schools page shows "לא נמצא מורה מתאים ב-CRM", the CRM name differs from the file.
 - Since about 2026-11-26 Gaya may append "The files could not be attached" — the link in her message still works.

@@ -31,7 +31,8 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
       before: previousDate ? schoolScores({ ...input, date: previousDate }) : null,
       stars: teamStarScores({ ...input, date: today }),
       starsBefore: previousDate ? teamStarScores({ ...input, date: previousDate }) : null,
-      lms: studentTeamScores(data.teamRows.filter(r => r.school === school), teachers, school, data.schedule, today),
+      lms: studentTeamScores(data.teamRows.filter(r => r.school === school), teachers, school, data.schedule, today,
+        data.teamMetrics.filter(r => r.school === school)),
       average: averageScores(mySchoolScores(data, contacts, today).map(s => s.scores)),
       days: [...new Set(data.visits.filter(v => v.school === school).map(v => v.visit_date))].sort().reverse(),
     }
@@ -63,13 +64,23 @@ export default function SchoolScoreCard({ school, teachers, contacts }) {
           {view.stars.length > 1 && <TeamStars stars={view.stars} before={view.starsBefore} />}
           {view.lms.teams.length > 0 && (
             <div>
-              <h3 className="text-sm font-semibold text-gray-700 mb-1">נבחרות במערכת הלמידה · נכון ל-{formatDay(view.lms.date)}</h3>
+              <h3 className="text-sm font-semibold text-gray-700 mb-1">
+                נבחרות במערכת הלמידה · נכון ל-{formatDay(view.lms.date)}
+                {view.lms.usageDate && ` · נתוני שימוש מ-${formatDay(view.lms.usageDate)}`}
+              </h3>
               <ul className="text-sm divide-y divide-gray-100">
                 {view.lms.teams.map(t => (
                   <li key={t.number} className="py-1 flex flex-wrap gap-x-3 text-gray-700">
                     <span className="font-medium">נבחרת {t.number} בגאיה · {t.label}{t.teamName && ` · ${t.teamName}`}</span>
                     <span>{PACE_STATUS[t.status]}{t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`}</span>
-                    <span className="text-gray-500">קצב {t.pace} · היקף {t.scope} · {t.students} תלמידים</span>
+                    <span className="text-gray-500">
+                      קצב {t.pace ?? '—'} · שימוש {t.scope ?? '—'} · השלמה {t.completion ?? '—'} · הגשות {t.submission ?? '—'} · עומק {t.depth ?? '—'} · {t.students} תלמידים
+                    </span>
+                    {t.videos !== null && (
+                      <span className="text-gray-500">
+                        {t.videos} מתוך {t.videosTotal} סרטונים{t.seconds !== null && ` · ${t.seconds} שנ׳ בדף`} (ממוצע לתלמיד, בלי השליש התחתון)
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

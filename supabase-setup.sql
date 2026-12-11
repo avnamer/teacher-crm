@@ -541,3 +541,27 @@ CREATE POLICY "Owner full access" ON school_visits FOR ALL
   USING (auth.jwt() ->> 'email' = 'avnamer@gmail.com')
   WITH CHECK (auth.jwt() ->> 'email' = 'avnamer@gmail.com');
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS program_schedule JSONB;
+
+-- ─────────────────────────────────────────────────────────────
+-- נתוני שימוש לפי נבחרת (כניסה ב-14 ימים, השלמת יחידות, הגשות, צפייה בסרטונים). תמונת מצב לכל as_of.
+-- נכתבת רק ע"י scripts/import-school-progress.mjs (service key). ציונים לא נשמרים — lib/schoolScores.js מחשב אותם.
+-- completed = { "0": מבוא, "1".."6": יחידות } כמה תלמידים השלימו. ערך שגאיה לא נתנה נשאר NULL.
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS school_team_metrics (
+  school TEXT NOT NULL,
+  csv_school TEXT,
+  team INT NOT NULL,
+  challenge INT NOT NULL,
+  as_of TIMESTAMPTZ NOT NULL,
+  students_registered INT,
+  logged_14d INT,
+  completed JSONB NOT NULL DEFAULT '{}'::jsonb,
+  submitted INT,
+  dropped INT,
+  avg_videos NUMERIC,
+  avg_seconds NUMERIC,
+  total_videos INT,
+  PRIMARY KEY (school, team, challenge, as_of)
+);
+ALTER TABLE school_team_metrics ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Owner read only" ON school_team_metrics FOR SELECT USING (auth.jwt() ->> 'email' = 'avnamer@gmail.com');

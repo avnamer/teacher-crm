@@ -541,3 +541,15 @@ CREATE POLICY "Owner full access" ON school_visits FOR ALL
   USING (auth.jwt() ->> 'email' = 'avnamer@gmail.com')
   WITH CHECK (auth.jwt() ->> 'email' = 'avnamer@gmail.com');
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS program_schedule JSONB;
+
+
+-- ============================================================
+-- 2026-12-19 — Disk IO reduction (applied live as migration
+-- reduce_disk_io_rls_initplan_and_fk_indexes).
+-- RLS: auth.jwt() wrapped in (select ...) so it is evaluated once per query,
+-- not per row. Policies above were altered in place to:
+--   USING (((select auth.jwt()) ->> 'email') = 'avnamer@gmail.com')
+-- Missing FK indexes:
+CREATE INDEX IF NOT EXISTS idx_pending_voice_logs_matched_contact_id ON pending_voice_logs(matched_contact_id);
+CREATE INDEX IF NOT EXISTS idx_scheduled_messages_template_id ON scheduled_messages(template_id);
+CREATE INDEX IF NOT EXISTS idx_school_visits_contact_id ON school_visits(contact_id);

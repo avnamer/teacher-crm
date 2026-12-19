@@ -5,7 +5,7 @@ import AddMeetingModal from '../components/AddMeetingModal.jsx'
 import { isMyTeacher, isAdminRow } from '../lib/teachers.js'
 import { teacherSchools } from '../lib/teams.js'
 import { israelDate } from '../lib/programSchedule.js'
-import { isCompletedMeeting, isScheduledMeeting, groupMeetingsByGroupId, OFFICE_LOCATION, VIDEO_LOCATION } from '../lib/meetings.js'
+import { isCompletedMeeting, isScheduledMeeting, groupMeetingsByGroupId, autoMeetingSchools, OFFICE_LOCATION, VIDEO_LOCATION } from '../lib/meetings.js'
 import { analyzeManualMeeting, needsMeetingAnalysis, findDuplicateMeetingClusters } from '../lib/meetingAnalysis.js'
 import MeetingMergeProposal from '../components/MeetingMergeProposal.jsx'
 import { isAdminMeeting, monthKey, updateAdminMeeting, deleteAdminMeeting } from '../lib/adminMeetings.js'
@@ -106,8 +106,10 @@ function MeetingEditForm({ initialDate, initialContent, initialAttendeeIds, init
   const willBeScheduled = isFuture && !content.trim()
   // Schools the chosen attendees are linked to; the picker only matters when there's
   // more than one (a teacher who teaches in two schools).
+  const selectedTeachers = teachers.filter(t => selectedTeacherIds.has(t.id))
+  const autoSchools = autoMeetingSchools(selectedTeachers)
   const schoolOptions = [...new Set([
-    ...teachers.filter(t => selectedTeacherIds.has(t.id)).flatMap(teacherSchools),
+    ...selectedTeachers.flatMap(teacherSchools),
     ...(school ? [school] : []),
   ])]
 
@@ -223,7 +225,7 @@ function MeetingEditForm({ initialDate, initialContent, initialAttendeeIds, init
             disabled={saving}
             className="px-2 py-1 text-sm border rounded-lg outline-none focus:ring-2 focus:ring-blue-400"
           >
-            <option value="">אוטומטי (לפי המורים)</option>
+            <option value="">אוטומטי{autoSchools.length > 0 && `: ${autoSchools.join(', ')}`}</option>
             {schoolOptions.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>

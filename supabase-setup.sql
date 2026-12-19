@@ -564,4 +564,17 @@ CREATE TABLE IF NOT EXISTS school_team_metrics (
   PRIMARY KEY (school, team, challenge, as_of)
 );
 ALTER TABLE school_team_metrics ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Owner read only" ON school_team_metrics FOR SELECT USING (auth.jwt() ->> 'email' = 'avnamer@gmail.com');
+CREATE POLICY "Owner read only" ON school_team_metrics FOR SELECT USING (((select auth.jwt()) ->> 'email') = 'avnamer@gmail.com');
+GRANT SELECT ON school_team_metrics TO authenticated;
+GRANT ALL ON school_team_metrics TO service_role;
+
+-- ============================================================
+-- 2026-12-19 — Disk IO reduction (applied live as migration
+-- reduce_disk_io_rls_initplan_and_fk_indexes).
+-- RLS: auth.jwt() wrapped in (select ...) so it is evaluated once per query,
+-- not per row. Policies above were altered in place to:
+--   USING (((select auth.jwt()) ->> 'email') = 'avnamer@gmail.com')
+-- Missing FK indexes:
+CREATE INDEX IF NOT EXISTS idx_pending_voice_logs_matched_contact_id ON pending_voice_logs(matched_contact_id);
+CREATE INDEX IF NOT EXISTS idx_scheduled_messages_template_id ON scheduled_messages(template_id);
+CREATE INDEX IF NOT EXISTS idx_school_visits_contact_id ON school_visits(contact_id);

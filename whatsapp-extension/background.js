@@ -14,12 +14,18 @@
 const HEARTBEAT_ALARM = 'wa-sync-heartbeat'
 const POLL_ALARM = 'wa-sync-poll-requests'
 
-chrome.runtime.onInstalled.addListener(() => {
-  // 1 minute is Chrome's enforced minimum alarm period — close enough to the
-  // spec's "every minute" heartbeat and "every 30–60s" request poll.
-  chrome.alarms.create(HEARTBEAT_ALARM, { periodInMinutes: 1 })
+// Disk-IO budget (Supabase warned 2026-11-30 / 12-15): every heartbeat is a DB
+// write and every poll is a DB read, so both only run while a WhatsApp Web tab
+// is open (no tab = nothing to sync, and nobody to be "connected"), and the
+// heartbeat is slow. CRM treats the extension as connected for 5 minutes after
+// a heartbeat (HEARTBEAT_STALE_MS in frontend/src/lib/whatsappSync.js), so the
+// heartbeat period must stay below that. 1 minute is Chrome's alarm minimum.
+function scheduleAlarms() {
+  chrome.alarms.create(HEARTBEAT_ALARM, { periodInMinutes: 3 })
   chrome.alarms.create(POLL_ALARM, { periodInMinutes: 1 })
-})
+}
+chrome.runtime.onInstalled.addListener(scheduleAlarms)
+chrome.runtime.onStartup.addListener(scheduleAlarms)
 
 async function getSettings() {
   const { backendUrl, extensionToken } = await chrome.storage.local.get(['backendUrl', 'extensionToken'])
@@ -463,6 +469,8 @@ function handleGuidedSend(message, sender) {
 
 chrome.alarms.onAlarm.addListener(async alarm => {
   try {
+    // No WhatsApp Web tab open → stay silent: no DB write, no DB read.
+    if (!(await getWhatsAppTab())) return
     if (alarm.name === HEARTBEAT_ALARM) {
       await callBackend('/heartbeat', { method: 'POST', body: '{}' })
     }

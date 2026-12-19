@@ -10,6 +10,10 @@
 //   * by team  (has "נבחרת"): all rows -> school_team_progress, and the sum of each school's teams for the
 //     אתגר courses only -> school_challenge_progress (the school-level view and its history).
 //   * by school (older): -> school_challenge_progress only.
+// A third format, the USAGE figures per team (header has "students_logged_in_last_14_days") -> school_team_metrics.
+// It has no "נכון ל" column, so the time is given on the command line, as Gaya states it:
+//   node scripts/import-school-progress.mjs <file.csv> --as-of "06.12.2026 14:33" [--apply]
+//
 // The CSV's percent columns are ignored — the app recomputes from the CRM headcount.
 // School names are mapped to CRM names via scripts/school-progress-aliases.json: either an alias key, or
 // a CRM name (alias target) that differs only in quote characters. Unknown names abort.
@@ -24,8 +28,11 @@ const env = Object.fromEntries(
     .filter(l => l.includes('=') && !l.startsWith('#'))
     .map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()])
 )
-const [file, flag] = process.argv.slice(2)
-if (!file) { console.error('usage: node scripts/import-school-progress.mjs <file.csv> [--apply]'); process.exit(1) }
+const args = process.argv.slice(2)
+const asOfAt = args.indexOf('--as-of')
+const asOfArg = asOfAt === -1 ? null : args.splice(asOfAt, 2)[1]
+const [file, flag] = args
+if (!file) { console.error('usage: node scripts/import-school-progress.mjs <file.csv> [--as-of "dd.mm.yyyy hh:mm"] [--apply]'); process.exit(1) }
 const aliases = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'school-progress-aliases.json'), 'utf8'))
 
 function parseCsv(text) {
@@ -71,9 +78,6 @@ const COL = {
   asOf: findColumn('נכון ל'),
 }
 const byTeam = COL.team !== -1
-const optional = byTeam ? [] : ['team', 'teacher']
-const missing = Object.keys(COL).filter(name => COL[name] === -1 && !optional.includes(name))
-if (missing.length) { console.error('עמודות חסרות בקובץ:', missing, columns); process.exit(1) }
 
 // Hebrew school names arrive with ״ / " / '' and ' / ’ / ׳ used interchangeably.
 const normalize = s => s.trim().replace(/''|[״“”]/g, '"').replace(/[’‘׳]/g, "'").replace(/\s+/g, ' ')
@@ -83,7 +87,13 @@ for (const [alias, crmName] of Object.entries(aliases)) {
   schoolByName.set(normalize(alias), crmName)
 }
 
+const findSchool = name => schoolByName.get(normalize(name))
+if (columns.includes('students_logged_in_last_14_days')) await importUsage() // writes and exits
+
 const ROLE = { 'תלמידים': 'students', 'מורים': 'teachers' }
+const optional = byTeam ? [] : ['team', 'teacher']
+const missing = Object.keys(COL).filter(name => COL[name] === -1 && !optional.includes(name))
+if (missing.length) { console.error('עמודות חסרות בקובץ:', missing, columns); process.exit(1) }
 const isChallenge = course => /אתגר\s*\d/.test(course)
 function toCount(value, what) {
   const n = Number(value)
@@ -97,7 +107,7 @@ const unknown = new Set()
 for (const line of lines) {
   const cell = name => (line[COL[name]] ?? '').trim()
   const csvSchool = cell('school')
-  const school = schoolByName.get(normalize(csvSchool))
+  const school = findSchool(csvSchool)
   if (!school) { unknown.add(csvSchool); continue }
   const role = ROLE[cell('role')]
   if (!role) { console.error('תפקיד לא מוכר:', cell('role')); process.exit(1) }
@@ -136,10 +146,10 @@ console.log(`${rows.length} שורות, ${schoolCount} בתי ספר${byTeam ? `
 console.log(`ייכתבו: ${schoolOut.length} שורות ברמת בית ספר${byTeam ? `, ${teamOut.length} שורות ברמת נבחרת` : ''}`)
 if (flag !== '--apply') { console.log('dry run — הוסף --apply כדי לכתוב'); process.exit(0) }
 
-const headers = { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json' }
-async function replaceSnapshot(table, out) {
+async function replaceSnapshot(table, out, asOf) {
+  const headers = { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json' }
   const url = `${env.SUPABASE_URL}/rest/v1/${table}`
-  const del = await fetch(`${url}?as_of=eq.${encodeURIComponent(snapshots[0])}`, { method: 'DELETE', headers })
+  const del = await fetch(`${url}?as_of=eq.${encodeURIComponent(asOf)}`, { method: 'DELETE', headers })
   if (!del.ok) { console.error(`${table}: delete failed:`, del.status, await del.text()); process.exit(1) }
   const w = await fetch(url, { method: 'POST', headers, body: JSON.stringify(out) })
   if (!w.ok) {
@@ -149,6 +159,60 @@ async function replaceSnapshot(table, out) {
   }
 }
 // Team table first: if it is missing, nothing else has been touched yet.
-if (byTeam) await replaceSnapshot('school_team_progress', teamOut)
-await replaceSnapshot('school_challenge_progress', schoolOut)
+if (byTeam) await replaceSnapshot('school_team_progress', teamOut, snapshots[0])
+await replaceSnapshot('school_challenge_progress', schoolOut, snapshots[0])
 console.log('הסנכרון נשמר (סנכרונים קודמים נשמרו)')
+
+// ─── usage figures per team ─────────────────────────────────────────────────
+
+async function importUsage() {
+  const fail = (...message) => { console.error(...message); process.exit(1) }
+  const at = name => {
+    const i = columns.indexOf(name)
+    if (i === -1) fail('עמודה חסרה בקובץ:', name)
+    return i
+  }
+  const units = ['u01', 'u02', 'u03', 'u04', 'u05', 'u06']
+  const COL = Object.fromEntries([
+    'school', 'team', 'students_registered', 'students_logged_in_last_14_days', 'completed_intro',
+    ...units.map(u => `completed_${u}`), 'students_submitted', 'students_dropped_lowest_third',
+    'avg_videos_watched_per_student', 'avg_seconds_on_page_per_student', 'total_videos_in_challenge',
+  ].map(name => [name, at(name)]))
+  if (!asOfArg) fail('בקובץ נתוני שימוש אין תאריך — הוסף --as-of "dd.mm.yyyy hh:mm" לפי מה שגאיה כתבה')
+  const asOf = parseAsOf(asOfArg)
+
+  const unknownSchools = new Set()
+  const out = []
+  for (const line of lines) {
+    const cell = name => (line[COL[name]] ?? '').trim()
+    // An empty figure stays empty (null) — it is not 0.
+    const number = name => {
+      if (cell(name) === '') return null
+      const n = Number(cell(name))
+      if (!Number.isFinite(n) || n < 0) fail('ערך לא תקין:', name, cell(name))
+      return n
+    }
+    const school = findSchool(cell('school'))
+    if (!school) { unknownSchools.add(cell('school')); continue }
+    const team = Number(cell('team').replace(/^נבחרת\s*/, ''))
+    if (!Number.isInteger(team) || team < 1) fail('מספר נבחרת לא תקין:', cell('team'))
+    out.push({
+      school, csv_school: cell('school'), team, challenge: 1, as_of: asOf,
+      students_registered: number('students_registered'),
+      logged_14d: number('students_logged_in_last_14_days'),
+      completed: Object.fromEntries([['0', number('completed_intro')], ...units.map((u, i) => [String(i + 1), number(`completed_${u}`)])]),
+      submitted: number('students_submitted'),
+      dropped: number('students_dropped_lowest_third'),
+      avg_videos: number('avg_videos_watched_per_student'),
+      avg_seconds: number('avg_seconds_on_page_per_student'),
+      total_videos: number('total_videos_in_challenge'),
+    })
+  }
+  if (unknownSchools.size) fail('בתי ספר שאינם ב-school-progress-aliases.json:', [...unknownSchools])
+  if (new Set(out.map(r => `${r.school}|${r.team}`)).size !== out.length) fail('יש שורות כפולות בקובץ')
+  console.log(`נתוני שימוש: ${out.length} נבחרות, ${new Set(out.map(r => r.school)).size} בתי ספר, נכון ל-${asOf}`)
+  if (flag !== '--apply') { console.log('dry run — הוסף --apply כדי לכתוב'); process.exit(0) }
+  await replaceSnapshot('school_team_metrics', out, asOf)
+  console.log('הסנכרון נשמר (סנכרונים קודמים נשמרו)')
+  process.exit(0)
+}

@@ -541,3 +541,40 @@ CREATE POLICY "Owner full access" ON school_visits FOR ALL
   USING (auth.jwt() ->> 'email' = 'avnamer@gmail.com')
   WITH CHECK (auth.jwt() ->> 'email' = 'avnamer@gmail.com');
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS program_schedule JSONB;
+
+-- ─────────────────────────────────────────────────────────────
+-- נתוני שימוש לפי נבחרת (כניסה ב-14 ימים, השלמת יחידות, הגשות, צפייה בסרטונים). תמונת מצב לכל as_of.
+-- נכתבת רק ע"י scripts/import-school-progress.mjs (service key). ציונים לא נשמרים — lib/schoolScores.js מחשב אותם.
+-- completed = { "0": מבוא, "1".."6": יחידות } כמה תלמידים השלימו. ערך שגאיה לא נתנה נשאר NULL.
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS school_team_metrics (
+  school TEXT NOT NULL,
+  csv_school TEXT,
+  team INT NOT NULL,
+  challenge INT NOT NULL,
+  as_of TIMESTAMPTZ NOT NULL,
+  students_registered INT,
+  logged_14d INT,
+  completed JSONB NOT NULL DEFAULT '{}'::jsonb,
+  submitted INT,
+  dropped INT,
+  avg_videos NUMERIC,
+  avg_seconds NUMERIC,
+  total_videos INT,
+  PRIMARY KEY (school, team, challenge, as_of)
+);
+ALTER TABLE school_team_metrics ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Owner read only" ON school_team_metrics FOR SELECT USING (((select auth.jwt()) ->> 'email') = 'avnamer@gmail.com');
+GRANT SELECT ON school_team_metrics TO authenticated;
+GRANT ALL ON school_team_metrics TO service_role;
+
+-- ============================================================
+-- 2026-12-19 — Disk IO reduction (applied live as migration
+-- reduce_disk_io_rls_initplan_and_fk_indexes).
+-- RLS: auth.jwt() wrapped in (select ...) so it is evaluated once per query,
+-- not per row. Policies above were altered in place to:
+--   USING (((select auth.jwt()) ->> 'email') = 'avnamer@gmail.com')
+-- Missing FK indexes:
+CREATE INDEX IF NOT EXISTS idx_pending_voice_logs_matched_contact_id ON pending_voice_logs(matched_contact_id);
+CREATE INDEX IF NOT EXISTS idx_scheduled_messages_template_id ON scheduled_messages(template_id);
+CREATE INDEX IF NOT EXISTS idx_school_visits_contact_id ON school_visits(contact_id);

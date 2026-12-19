@@ -12,7 +12,7 @@ import {
   ALL, isMulti, initialModel, setDiffer, closedStages, previousAnswers, formUnits, completeness, toRecords,
   baselineOf, dayChanged, visitContacts, teamsSignature, draftStatus,
 } from '../lib/visitForm.js'
-import { loadVisits, loadScheduleOverrides, loadTeamRows, ensureTeamIds, saveVisit } from '../lib/visits.js'
+import { loadVisits, loadScheduleOverrides, loadTeamRows, loadTeamMetrics, ensureTeamIds, saveVisit } from '../lib/visits.js'
 
 // The visit questionnaire ("בדיקת דופק", formerly "שבלונת ביקור") of one school on one date. Nothing is pre-selected, so it is
 // clear what was asked this time; the previous answer is shown next to each question.
@@ -84,8 +84,8 @@ export default function SchoolVisit() {
 }
 
 async function loadForm(school, date) {
-  const [contactsRes, visits, overrides, teamRows, taskColumns] = await Promise.all([
-    supabase.from('contacts').select('*').order('name'), loadVisits(school), loadScheduleOverrides(), loadTeamRows(school),
+  const [contactsRes, visits, overrides, teamRows, teamMetrics, taskColumns] = await Promise.all([
+    supabase.from('contacts').select('*').order('name'), loadVisits(school), loadScheduleOverrides(), loadTeamRows(school), loadTeamMetrics(school),
     loadTaskColumns(supabase),
   ])
   if (contactsRes.error) throw contactsRes.error
@@ -101,7 +101,7 @@ async function loadForm(school, date) {
     schedule,
     // The dashboard's task columns that are shown there; each teacher's open ones are listed in the form.
     taskColumns: taskColumns.filter(c => c.visible !== false),
-    lms: studentTeamScores(teamRows, contacts.filter(c => matchingIds.has(c.id)), school, schedule, date),
+    lms: studentTeamScores(teamRows, contacts.filter(c => matchingIds.has(c.id)), school, schedule, date, teamMetrics),
     prior: visits.filter(v => v.visit_date < date),
     day,
   }
@@ -388,7 +388,7 @@ function PaceList({ teams, date }) {
       {teams.map(t => (
         <li key={t.number} className="text-gray-700">
           נבחרת {t.number} בגאיה{t.teamName && ` (${t.teamName})`}: {PACE_STATUS[t.status]}
-          {t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`} · קצב {t.pace} · היקף {t.scope}
+          {t.unitsBehind > 0 && ` (${t.unitsBehind} יח׳)`} · קצב {t.pace ?? '—'} · שימוש {t.scope ?? '—'} · השלמה {t.completion ?? '—'} · הגשות {t.submission ?? '—'} · עומק {t.depth ?? '—'}
         </li>
       ))}
     </ul>

@@ -2,6 +2,20 @@
 // "meetings needing an update" banner and the Meetings page, so a scheduled meeting
 // means exactly the same thing in both places.
 
+import { teacherSchools } from './teams.js'
+
+/**
+ * The school(s) a meeting is filed under when none was picked by hand. A single school
+ * that every attendee is linked to (primary or a team's school) wins — a teacher of two
+ * schools meeting a colleague from one of them was at that one. Otherwise: the
+ * attendees' primary schools.
+ */
+export function autoMeetingSchools(attendees) {
+  const shared = attendees.map(teacherSchools).reduce((a, b) => a.filter(s => b.includes(s)), teacherSchools(attendees[0]))
+  if (shared.length === 1) return shared
+  return [...new Set(attendees.map(c => c.school).filter(Boolean))]
+}
+
 export const OFFICE_LOCATION = 'monday_office'
 
 /** A teacher meeting held at monday's office rather than at the teacher's school. */
@@ -45,7 +59,7 @@ export function groupMeetingsByGroupId(rows, contactsById) {
   const groups = {}
   for (const row of rows) {
     const groupId = row.metadata?.meeting_group_id || row.id
-    groups[groupId] ??= { groupId, date: row.created_at, rowIds: [], contactNames: [], schools: new Set(), schoolOverride: null, atOffice: false, atVideo: false }
+    groups[groupId] ??= { groupId, date: row.created_at, rowIds: [], contactNames: [], attendees: [], schoolOverride: null, atOffice: false, atVideo: false }
     groups[groupId].rowIds.push(row.id)
     if (isOfficeMeeting(row)) groups[groupId].atOffice = true
     if (isVideoMeeting(row)) groups[groupId].atVideo = true
@@ -55,11 +69,11 @@ export function groupMeetingsByGroupId(rows, contactsById) {
     const contact = contactsById[row.contact_id]
     if (contact) {
       groups[groupId].contactNames.push(contact.name)
-      if (contact.school) groups[groupId].schools.add(contact.school)
+      groups[groupId].attendees.push(contact)
     }
   }
-  return Object.values(groups).map(g => ({
+  return Object.values(groups).map(({ attendees, ...g }) => ({
     ...g,
-    schools: g.schoolOverride ? [g.schoolOverride] : [...g.schools],
+    schools: g.schoolOverride ? [g.schoolOverride] : autoMeetingSchools(attendees),
   }))
 }

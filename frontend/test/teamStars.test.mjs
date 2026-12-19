@@ -44,13 +44,17 @@ const rows = [1, 2].flatMap(team => [1, 2].map(position => ({
   school: SCHOOL, team, teacher_name: 'סמא', role: 'students', challenge: 'אתגר 01 | הטוטם | מבוא',
   unit: `יחידה ${position}`, position, entered: team === 1 ? 10 : 0, registered: 10, as_of: '2026-11-25T12:00:00Z',
 })))
+// The usage figures: 10 students of team 1 logged in, none of team 2.
+const teamMetrics = [1, 2].map(team => ({
+  school: SCHOOL, team, challenge: 1, as_of: '2026-11-25T12:00:00Z', logged_14d: team === 1 ? 10 : 0, completed: {},
+}))
 
 test('each team star has its own pace and scope, by the chosen LMS number', () => {
   const t = teacher('a', 'סמא', [
     { id: 't1', grades: ["ז'"], students: 10, lmsTeam: 2 },
     { id: 't2', grades: ["ח'"], students: 20, lmsTeam: 1 },
   ])
-  const stars = teamStarScores({ school: SCHOOL, teachers: [t], visits: [], teamRows: rows, schedule, date: '2026-11-29' })
+  const stars = teamStarScores({ school: SCHOOL, teachers: [t], visits: [], teamRows: rows, teamMetrics, schedule, date: '2026-11-29' })
   assert.deepEqual(stars.map(s => s.name), ["סמא · כיתה ז' · ללא יום לימוד", "סמא · כיתה ח' · ללא יום לימוד"])
   assert.equal(stars[0].scores.studentScope.value, 0)
   assert.equal(stars[1].scores.studentScope.value, 6.3) // 10 of 20 CRM students, full score at 80%
@@ -60,7 +64,7 @@ test('each team star has its own pace and scope, by the chosen LMS number', () =
 
 test('without a chosen number the team star shows the school pace and scope, and says so', () => {
   const t = teacher('a', 'סמא', [{ id: 't1', students: 10 }, { id: 't2', students: 20 }])
-  const input = { school: SCHOOL, teachers: [t], visits: [], teamRows: rows, schedule, date: '2026-11-29' }
+  const input = { school: SCHOOL, teachers: [t], visits: [], teamRows: rows, teamMetrics, schedule, date: '2026-11-29' }
   const school = schoolScores(input)
   assert.notEqual(school.studentScope.value, null)
   for (const star of teamStarScores(input)) {
@@ -72,7 +76,7 @@ test('without a chosen number the team star shows the school pace and scope, and
 
 test('a team with a chosen number keeps its own scores while the others show the school average', () => {
   const t = teacher('a', 'סמא', [{ id: 't1', students: 10, lmsTeam: 2 }, { id: 't2', students: 10 }])
-  const input = { school: SCHOOL, teachers: [t], visits: [], teamRows: rows, schedule, date: '2026-11-29' }
+  const input = { school: SCHOOL, teachers: [t], visits: [], teamRows: rows, teamMetrics, schedule, date: '2026-11-29' }
   const [linked, unlinked] = teamStarScores(input)
   assert.deepEqual([linked.schoolAverage, linked.scores.studentScope.value], [false, 0])
   assert.deepEqual([unlinked.schoolAverage, unlinked.scores.studentScope], [true, schoolScores(input).studentScope])

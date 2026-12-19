@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { analyzeManualMeeting } from '../lib/meetingAnalysis.js'
 import { createAdminMeeting } from '../lib/adminMeetings.js'
-import { OFFICE_LOCATION, VIDEO_LOCATION } from '../lib/meetings.js'
+import { autoMeetingSchools, OFFICE_LOCATION, VIDEO_LOCATION } from '../lib/meetings.js'
+import { teacherSchools } from '../lib/teams.js'
 
 function todayStr() {
   return new Date().toISOString().split('T')[0]
@@ -19,6 +20,8 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
   const [atOffice, setAtOffice] = useState(false)
   // Video meeting: logged as a meeting, but no trip — kept out of the trips report.
   const [atVideo, setAtVideo] = useState(false)
+  // '' = automatic; a school picked by hand is saved on the meeting and overrides it.
+  const [school, setSchool] = useState('')
   const [destination, setDestination] = useState('')
   const OTHER = '__other__'
   const [destinationIsOther, setDestinationIsOther] = useState(false)
@@ -29,7 +32,10 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
   // String comparison works here because both sides are 'YYYY-MM-DD'.
   const isFuture = date > todayStr()
   const selectedTeachers = teachers.filter(t => selectedIds.has(t.id))
-  const schools = [...new Set(selectedTeachers.map(t => t.school).filter(Boolean))]
+  const autoSchools = autoMeetingSchools(selectedTeachers)
+  const schoolOptions = [...new Set(selectedTeachers.flatMap(teacherSchools))]
+  // A picked school stops counting once its teacher is unchecked.
+  const pickedSchool = !atOffice && schoolOptions.includes(school) ? school : ''
 
   function toggleTeacher(id) {
     setSelectedIds(prev => {
@@ -82,6 +88,7 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
         metadata: {
           attendees: selected.filter(o => o.id !== t.id).map(o => o.name),
           meeting_group_id: meetingGroupId,
+          ...(pickedSchool ? { school: pickedSchool } : {}),
           ...(atOffice ? { location: OFFICE_LOCATION } : atVideo ? { location: VIDEO_LOCATION } : {}),
           saved_at: new Date().toISOString(),
           ...(isFuture ? { meeting_status: 'scheduled' } : {}),
@@ -161,10 +168,20 @@ export default function AddMeetingModal({ teachers, onClose, onSaved, onAnalyzed
               )}
             </div>
             <p className="text-xs text-gray-400 mt-1">{selectedIds.size} נבחרו</p>
-            {schools.length > 0 && (
-              <p className="text-xs text-gray-500 mt-1">
-                {schools.length === 1 ? `בית ספר: ${schools[0]}` : `בתי ספר: ${schools.join(', ')}`}
-              </p>
+            {schoolOptions.length > 1 && !atOffice ? (
+              <label className="block text-xs text-gray-500 mt-2">
+                בית ספר
+                <select
+                  value={pickedSchool}
+                  onChange={e => setSchool(e.target.value)}
+                  className="w-full mt-1 px-3 py-2 text-sm border rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">אוטומטי: {autoSchools.join(', ')}</option>
+                  {schoolOptions.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </label>
+            ) : autoSchools.length > 0 && (
+              <p className="text-xs text-gray-500 mt-1">בית ספר: {autoSchools.join(', ')}</p>
             )}
           </div>
           )}

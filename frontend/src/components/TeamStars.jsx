@@ -3,7 +3,7 @@ import RadarChart from './RadarChart.jsx'
 import { AXES } from '../lib/visitQuestions.js'
 import { SERIES_STYLES } from '../lib/scoreViews.js'
 
-const LMS_AXES = ['studentPace', 'studentScope']
+const LMS_AXES = ['studentPace', 'studentScope', 'completion', 'submission', 'depth']
 const label = key => AXES.find(a => a.key === key).short
 
 // A star for each team of the school, under the school's own star. `stars` / `before` = teamStarScores().
@@ -19,8 +19,8 @@ export default function TeamStars({ stars, before }) {
               <h4 className="font-semibold text-gray-800 break-words">{star.name}</h4>
               {star.schoolAverage && (
                 <p role="note" className="text-xs bg-amber-50 border border-amber-300 rounded-lg p-2 text-amber-900">
-                  ⚠️ שימו לב: ״{label('studentPace')}״ ו״{label('studentScope')}״ בכוכב הזה הם ממוצע של כל בית הספר,
-                  ולא של הנבחרת. כדי לראות לפי נבחרת צריך לבחור לה מספר נבחרת בגאיה.{' '}
+                  ⚠️ שימו לב: הפינות שמגיעות ממערכת הלמידה ({LMS_AXES.map(label).join(', ')}) בכוכב הזה הן ממוצע של כל
+                  בית הספר, ולא של הנבחרת. כדי לראות לפי נבחרת צריך לבחור לה מספר נבחרת בגאיה.{' '}
                   <Link to={`/contacts/${star.teacherId}`} className="underline">לדף המורה</Link>
                 </p>
               )}

@@ -97,24 +97,24 @@ const unitDates = resolveSchedule({ 1: { units: { 1: '2026-11-01', 2: '2026-11-1
 const studentRows = (team, entered) => entered.map((n, i) =>
   lmsRow('students', CH1, `יחידה ${i + 1}`, i + 1, n, { team, teacher_name: 'דנה', registered: 99 }))
 
-test('student teams: pace needs 30% in a unit, scope is full at 80%', () => {
+test('student teams: pace needs 30% in a unit', () => {
   const rows = [...studentRows(1, [8, 2, 0, 0, 0, 0]), ...studentRows(2, [12, 12, 9, 0, 0, 0])]
   const r = studentTeamScores(rows, [dana], SCHOOL, unitDates, '2026-11-29')
   assert.equal(r.date, '2026-11-25')
   assert.deepEqual(r.teams.map(t => [t.number, t.students, t.pace, t.scope, t.status, t.unitsBehind]), [
-    [1, 10, 0, 6.3, 'late', 1], // unit 2 (due 10.11) only 20%: two full weeks late
-    [2, 30, 10, 5, 'ahead', 0], // exactly 30% in unit 3, which is not due yet
+    [1, 10, 0, null, 'late', 1], // unit 2 (due 10.11) only 20%: two full weeks late
+    [2, 30, 10, null, 'ahead', 0], // exactly 30% in unit 3, which is not due yet
   ])
   const s = schoolScores({ school: SCHOOL, teachers: [dana], visits: [], teamRows: rows, schedule: unitDates, date: '2026-11-29' })
   assert.equal(s.studentPace.value, 7.5)
-  assert.equal(s.studentScope.value, 5.3)
+  assert.deepEqual(s.studentScope, { value: null, date: null }) // usage comes only from the usage figures
 })
 
-test('student teams: a skipped unit lowers scope, not pace; LMS count when the CRM has none', () => {
+test('student teams: a skipped unit does not lower pace; LMS count when the CRM has none', () => {
   const noTeams = { id: 'd', name: 'דנה כהן', school: SCHOOL }
   const rows = studentRows(1, [0, 40, 0, 0, 0, 0]).map(r => ({ ...r, registered: 50 }))
   const [team] = studentTeamScores(rows, [noTeams], SCHOOL, unitDates, '2026-11-29').teams
-  assert.deepEqual([team.students, team.pace, team.scope, team.status], [50, 10, 5, 'on_time'])
+  assert.deepEqual([team.students, team.pace, team.status], [50, 10, 'on_time'])
 })
 
 test('student teams: nothing before the first unit target', () => {
@@ -221,4 +221,37 @@ test('current unit: the first one whose target has not passed, only inside the c
   assert.equal(currentUnit(rows, schedule, name, '2026-10-24'), null) // not published yet
   assert.equal(currentUnit(rows, schedule, name, addDays(targets[3], 1)), null) // all targets passed
   assert.equal(currentUnit(rows, schedule, 'קורס למורים', targets[1]), null)
+})
+
+const usage = (team, extra = {}) => ({
+  school: SCHOOL, team, challenge: 1, as_of: '2026-11-25T15:59:00+00:00', students_registered: 99,
+  logged_14d: 4, completed: { 0: 9, 1: 8, 2: 4 }, submitted: 5, avg_videos: '2.00', avg_seconds: '30.0', total_videos: 5, ...extra,
+})
+
+test('usage figures: 80% for usage and completion, the whole team for submissions, videos out of all', () => {
+  const rows = [...studentRows(1, [8, 2, 0, 0, 0, 0]), ...studentRows(2, [12, 12, 9, 0, 0, 0])]
+  const metrics = [usage(1), usage(2, { logged_14d: 30, completed: { 1: 24, 2: 24 }, submitted: 30, avg_videos: 5 })]
+  const r = studentTeamScores(rows, [dana], SCHOOL, unitDates, '2026-11-29', metrics)
+  assert.equal(r.usageDate, '2026-11-25')
+  assert.deepEqual(r.teams.map(t => [t.students, t.scope, t.completion, t.submission, t.depth, t.seconds]), [
+    [10, 5, 7.5, 5, 4, 30], // 4 of 10 logged in; units 1 and 2 due: 8/10 = full, 4/10 = half
+    [30, 10, 10, 10, 10, 30], // the intro (unit 0) is not one of the due units
+  ])
+  const s = schoolScores({ school: SCHOOL, teachers: [dana], visits: [], teamRows: rows, teamMetrics: metrics, schedule: unitDates, date: '2026-11-29' })
+  assert.deepEqual(s.studentScope, { value: 8.8, date: '2026-11-25' })
+  assert.equal(s.submission.value, 8.8)
+})
+
+test('usage figures: more logins than the CRM team is capped, a missing figure is no data and not 0', () => {
+  const rows = studentRows(1, [8, 2, 0, 0, 0, 0])
+  const metrics = [usage(1, { logged_14d: 40, submitted: null, avg_videos: null })]
+  const [team] = studentTeamScores(rows, [dana], SCHOOL, unitDates, '2026-11-29', metrics).teams
+  assert.deepEqual([team.scope, team.submission, team.depth], [10, null, null])
+})
+
+test('usage figures from after the asked date are not used', () => {
+  const rows = studentRows(1, [8, 2, 0, 0, 0, 0])
+  const metrics = [usage(1, { as_of: '2026-12-06T12:33:00+00:00' })]
+  const [team] = studentTeamScores(rows, [dana], SCHOOL, unitDates, '2026-11-29', metrics).teams
+  assert.deepEqual([team.scope, team.completion, team.submission, team.depth], [null, null, null, null])
 })

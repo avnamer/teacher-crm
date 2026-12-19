@@ -1,17 +1,18 @@
 import { AXES } from '../lib/visitQuestions.js'
 
-// Seven-axis radar, 0..10. series: [{ label, scores: { axisKey: { value } }, color, dash }] — each series also
+// Radar with one axis per AXES entry, 0..10. series: [{ label, scores: { axisKey: { value } }, color, dash }] — each series also
 // differs by line style, not only color. An axis with no data gets no point (never drawn as 0): the outline
 // is broken there and the shape is not filled.
 
 // A small viewBox with two-line labels, so the labels stay readable when the chart is a phone's width.
-const SIZE = { width: 400, height: 320 }
-const CENTER = { x: 200, y: 164 }
+const SIZE = { width: 400, height: 348 }
+const CENTER = { x: 200, y: 178 }
 const RADIUS = 105
 // A score of 0 sits on the first ring, not in the centre: points at the centre land on each other and the
 // shape of the star is hard to read. The rings are 0, 2, 4 … 10, evenly spaced.
 const ZERO_RADIUS = RADIUS / 6
 const LABEL_RADIUS = 142 // just outside the outer ring
+const POLE_LABEL_RADIUS = 158 // the top and bottom labels sit further out, clear of their neighbours
 const LINE_HEIGHT = 16
 const LINE_CHARS = 14
 
@@ -71,7 +72,8 @@ export default function RadarChart({ series }) {
           )
         })}
         {AXES.map((a, i) => {
-          const [x, y] = polar(i, LABEL_RADIUS)
+          const pole = Math.abs(polar(i, 1)[0] - CENTER.x) < 0.01
+          const [x, y] = polar(i, pole ? POLE_LABEL_RADIUS : LABEL_RADIUS)
           const lines = labelLines(a.short)
           // Under RTL, "start" is the right edge, so labels are simply centred on their anchor point.
           return (

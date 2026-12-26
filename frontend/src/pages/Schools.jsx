@@ -9,6 +9,7 @@ import { loadSchoolProgress, loadTeamProgress, buildProgress } from '../lib/scho
 import { RoleColumn } from '../components/ProgressBars.jsx'
 import TeamProgress from '../components/TeamProgress.jsx'
 import SchoolScoreCard from '../components/SchoolScoreCard.jsx'
+import SubmissionsCard from '../components/SubmissionsCard.jsx'
 import { currentUnit } from '../lib/schoolScores.js'
 import { resolveSchedule, israelDate } from '../lib/programSchedule.js'
 import { loadScheduleOverrides } from '../lib/visits.js'
@@ -124,12 +125,16 @@ export default function Schools() {
       </div>
 
       {!school ? (
-        <p className="text-center text-gray-500 py-8">בחר בית ספר מהרשימה כדי לראות את המורים, המשימות והפגישות שלו.</p>
+        <>
+          <SubmissionsCard key="all-schools" pool={pool} schools={schools} />
+          <p className="text-center text-gray-500 py-8">בחר בית ספר מהרשימה כדי לראות את המורים, המשימות והפגישות שלו.</p>
+        </>
       ) : teachers.length === 0 ? (
         <p className="text-center text-gray-500 py-8">לא נמצאו מורים בבית הספר הזה{showAll ? '' : ' (נסה לסמן "כולל אנשי קשר שאינם המורים שלי")'}.</p>
       ) : (
         <>
           <SchoolScoreCard key={`score-${school}`} school={school} teachers={teachers} contacts={contacts} />
+          <SubmissionsCard key={`submissions-${school}`} pool={pool} schools={[school]} open />
           <ProgressBanner key={`progress-${school}`} school={school} teachers={teachers} />
           <TeachersSection school={school} teachers={teachers} />
           <MondayDaySection key={`monday-${school}`} school={school} />

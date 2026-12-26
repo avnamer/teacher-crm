@@ -5,14 +5,14 @@ import { isAdminRow, isMyTeacher, isTaskDone, loadTaskColumns, TASK_SOURCE_LABEL
 import { fetchAdminTasks, setAdminTaskDone } from '../lib/adminTasks.js'
 import { interactionIcon, typeLabel } from '../lib/interactions.js'
 import { loadMondayDay, MONDAY_STATUSES } from '../lib/mondayDays.js'
-import { loadSchoolProgress, loadTeamProgress, buildProgress } from '../lib/schoolProgress.js'
+import { loadSchoolProgress, loadTeamProgress, buildProgress, withSubmissions } from '../lib/schoolProgress.js'
 import { RoleColumn } from '../components/ProgressBars.jsx'
 import TeamProgress from '../components/TeamProgress.jsx'
 import SchoolScoreCard from '../components/SchoolScoreCard.jsx'
 import SubmissionsCard from '../components/SubmissionsCard.jsx'
 import { currentUnit } from '../lib/schoolScores.js'
 import { resolveSchedule, israelDate } from '../lib/programSchedule.js'
-import { loadScheduleOverrides } from '../lib/visits.js'
+import { loadScheduleOverrides, loadTeamMetrics } from '../lib/visits.js'
 import { loadSchoolLocation, saveSchoolLocation, clearSchoolLocation, mapsPinUrl, wazeNavUrl } from '../lib/schoolLocations.js'
 import { allSchools, teacherSchools, teamsInSchool, studentCount, formatTeam } from '../lib/teams.js'
 import {
@@ -134,7 +134,6 @@ export default function Schools() {
       ) : (
         <>
           <SchoolScoreCard key={`score-${school}`} school={school} teachers={teachers} contacts={contacts} />
-          <SubmissionsCard key={`submissions-${school}`} pool={pool} schools={[school]} open />
           <ProgressBanner key={`progress-${school}`} school={school} teachers={teachers} />
           <TeachersSection school={school} teachers={teachers} />
           <MondayDaySection key={`monday-${school}`} school={school} />
@@ -235,14 +234,25 @@ function ProgressBanner({ school, teachers }) {
     students: teachers.reduce((n, t) => n + teamsInSchool(t, school).reduce((m, team) => m + studentCount(team), 0), 0),
     teachers: teachers.length,
   }), [teachers, school])
-  const progress = useMemo(() => (rows ? buildProgress(rows, totals) : null), [rows, totals])
+  // Challenge 1, unit 06 shows submissions (see withSubmissions).
+  const [metrics, setMetrics] = useState([])
+  useEffect(() => {
+    let cancelled = false
+    loadTeamMetrics(school)
+      .then(m => { if (!cancelled) setMetrics(m) })
+      .catch(err => console.error('Error loading submissions:', err))
+    return () => { cancelled = true }
+  }, [school])
+  const schoolRows = useMemo(() => (rows ? withSubmissions(rows, metrics) : rows), [rows, metrics])
+  const unitRows = useMemo(() => withSubmissions(teamRows, metrics), [teamRows, metrics])
+  const progress = useMemo(() => (schoolRows ? buildProgress(schoolRows, totals) : null), [schoolRows, totals])
 
   if (rows === undefined) return null
   if (error) return <p className="text-sm text-red-600">{error}</p>
   if (rows.length === 0) return null
   const [current, ...older] = progress.challenges
   const showTeams = view === 'teams' && teamRows.length > 0
-  const unitNow = name => (role === 'students' && schedule ? currentUnit(rows, schedule, name, israelDate()) : null)
+  const unitNow = name => (role === 'students' && schedule ? currentUnit(schoolRows, schedule, name, israelDate()) : null)
 
   return (
     <section className="bg-gradient-to-l from-blue-50 to-white rounded-xl shadow-sm border border-blue-200 p-4 sm:p-6 space-y-4">
@@ -261,7 +271,7 @@ function ProgressBanner({ school, teachers }) {
         )}
       </div>
       {teamError && <p className="text-sm text-red-600">שגיאה בטעינת הנתונים לפי נבחרת: {teamError}</p>}
-      {showTeams ? <TeamProgress rows={teamRows} teachers={teachers} school={school} role={role} schedule={schedule} /> : (<>
+      {showTeams ? <TeamProgress rows={unitRows} teachers={teachers} school={school} role={role} schedule={schedule} /> : (<>
       <RoleColumn title={role === 'students' ? '🎓 תלמידים' : '👩‍🏫 מורים'} data={current[role]} total={totals[role]} current={unitNow(current.name)}
         totalNote={role === 'teachers' ? `${totals.teachers} מורים`
           : totals.students > 0 ? `${totals.students} תלמידים בנבחרות` : 'לא הוזן מספר תלמידים בנבחרות'} />

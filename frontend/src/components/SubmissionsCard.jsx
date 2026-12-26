@@ -47,8 +47,8 @@ function callsIn(school, teachers, teams) {
   })
 }
 
-/** `schools` = the schools to list; `open` shows the teams without a click. */
-export default function SubmissionsCard({ pool, schools, open = false }) {
+/** `schools` = the schools to list. */
+export default function SubmissionsCard({ pool, schools }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [picked, setPicked] = useState(null)
@@ -81,7 +81,7 @@ export default function SubmissionsCard({ pool, schools, open = false }) {
       </div>
       <ul className="divide-y divide-gray-100">
         {rows.map(row => {
-          const expanded = open || picked === row.school
+          const expanded = picked === row.school
           return (
             <li key={row.school} className="py-2">
               <button type="button" onClick={() => setPicked(expanded ? null : row.school)} aria-expanded={expanded}

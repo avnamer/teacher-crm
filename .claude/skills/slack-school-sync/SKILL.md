@@ -14,6 +14,10 @@ asking more often returns the same "נכון ל" timestamp — that is expected,
 - Import script: `scripts/import-school-progress.mjs` (dry run by default; `--apply` saves the file as a snapshot keyed by its "נכון ל" date and KEEPS older snapshots, so the Schools page can draw trend ticks; re-importing the same date replaces only that snapshot). Name mapping: `scripts/school-progress-aliases.json` (unknown names abort).
 - Reply in Hebrew, short, no jargon.
 
+## Status (2026-12-26)
+- `#tech-school-lms` is disconnected since 2026-12-19 (the workspace's Slack Pro trial ended). Check it is back before trying a sync.
+- Submissions no longer come from Gaya: count them on https://il-lms.techschool.org/ ("הגשות וציונים" → "הנבחרות שלי", one row per student: school, team) and write `school_team_metrics.submitted` (one row per LMS team, 0 where none). Replace, never add to Gaya's figure.
+
 ## Permissions (user approved the *flow* on 2026-11-19; keep these rules)
 - Sending the request to Gaya = a message on the user's behalf. The user authorized sending
   the standard prompt below when they ask for this sync. Don't send anything else/different without asking.

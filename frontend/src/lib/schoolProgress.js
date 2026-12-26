@@ -47,6 +47,27 @@ const challengeNumber = name => {
   return m ? Number(m[1]) : -1
 }
 
+/**
+ * Challenge 1, unit 06 ("הגשה"): shows how many students SUBMITTED (school_team_metrics, counted on the LMS
+ * submissions page) in place of how many opened the unit. The two are never mixed, so the unit gets no history
+ * ticks. `rows` = school_challenge_progress or school_team_progress rows of one school; `metrics` = that school's.
+ */
+export function withSubmissions(rows, metrics) {
+  const mine = metrics.filter(m => m.challenge === 1 && Number.isFinite(m.submitted))
+  const counted = mine.map(m => m.as_of).sort().pop()
+  if (!counted) return rows
+  const byTeam = new Map(mine.filter(m => m.as_of === counted).map(m => [m.team, m.submitted]))
+  const total = [...byTeam.values()].reduce((a, b) => a + b, 0)
+  const newest = rows.map(r => r.as_of).sort().pop()
+  const day = new Date(counted).toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit' })
+  return rows.flatMap(r => {
+    if (r.role !== 'students' || challengeNumber(r.challenge) !== 1 || !/^יחידה\s*0*6(?!\d)/.test(r.unit)) return [r]
+    const submitted = r.team === undefined ? total : byTeam.get(r.team)
+    if (submitted === undefined) return [r]
+    return r.as_of === newest ? [{ ...r, unit: `הגישו (${day}) · ${r.unit}`, entered: submitted }] : []
+  })
+}
+
 export function percentOf(entered, total) {
   return total > 0 ? Math.round((entered / total) * 1000) / 10 : null
 }

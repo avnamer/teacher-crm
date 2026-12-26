@@ -167,7 +167,7 @@ function lmsTeams(rows, teachers, school) {
     const crmIndex = lmsAssignments(crmTeams, numbers)[at]
     return {
       ...team, students: crm ?? team.registered, crmIndex,
-      teamName: crmIndex === null ? null : teamNames(crmTeams)[crmIndex] ?? null,
+      teamName: crmIndex === null ? null : teamNames(crmTeams)[crmIndex] ?? null, crmStudents: crm,
     }
   })
 }
@@ -183,10 +183,11 @@ const shareScore = (count, students) => (Number.isFinite(count) ? 10 * Math.min(
  * `due` = { number, units: [unit numbers] } or null. A figure the LMS didn't give is null, never 0.
  */
 function metricScores(row, students, due) {
-  if (!row) return { scope: null, completion: null, submission: null, depth: null, videos: null, videosTotal: null, seconds: null }
+  if (!row) return { submitted: null, scope: null, completion: null, submission: null, depth: null, videos: null, videosTotal: null, seconds: null }
   const done = due && due.number === row.challenge ? due.units.map(u => shareScore(row.completed?.[u], students)) : []
   const videos = row.avg_videos === null || row.avg_videos === undefined ? null : Number(row.avg_videos)
   return {
+    submitted: row.submitted ?? null,
     scope: round1(shareScore(row.logged_14d, students)),
     completion: round1(mean(done.filter(v => v !== null))),
     submission: Number.isFinite(row.submitted) ? round1(10 * Math.min(1, row.submitted / students)) : null,
@@ -256,6 +257,7 @@ export function studentTeamScores(rows, teachers, school, schedule, date, metric
     crmIndex: team.crmIndex,
     teamName: team.teamName,
     students: team.students,
+    crmStudents: team.crmStudents,
     ...paceOf(team),
     ...metricScores(usage.rows.find(r => r.team === team.number), team.students, usageUnits),
   }))

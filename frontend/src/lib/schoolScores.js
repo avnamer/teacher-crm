@@ -11,6 +11,7 @@ import { AXES, CREATION_QUESTIONS, EQUIPMENT_QUESTIONS, EQUIPMENT_OPTIONS, TEACH
 export const STALE_DAYS = 42
 export const PACE_RATIO = 0.3 // a team reached a unit when this share of its students entered it
 export const SCOPE_RATIO = 0.8 // usage and unit completion get the full score at this share of the team
+export const SUBMISSION_RATIO = 0.75 // submissions get the full score at this share of the team
 export const LATE_WEEK_PENALTY = 6 // points per full study week late: three rings of the star
 const NONE = { value: null, date: null }
 
@@ -178,7 +179,7 @@ const shareScore = (count, students) => (Number.isFinite(count) ? 10 * Math.min(
  * One team's scores from the LMS's usage figures (a school_team_metrics row):
  *   scope      = students who logged in during the last 14 days; 80% of the team = 10
  *   completion = the due units the students completed (not just opened); 80% in each = 10
- *   submission = students who submitted; the whole team = 10
+ *   submission = students who submitted; 75% of the team = 10
  *   depth      = videos watched (average without the lowest third) out of the videos in the challenge
  * `due` = { number, units: [unit numbers] } or null. A figure the LMS didn't give is null, never 0.
  */
@@ -190,7 +191,7 @@ function metricScores(row, students, due) {
     submitted: row.submitted ?? null,
     scope: round1(shareScore(row.logged_14d, students)),
     completion: round1(mean(done.filter(v => v !== null))),
-    submission: Number.isFinite(row.submitted) ? round1(10 * Math.min(1, row.submitted / students)) : null,
+    submission: Number.isFinite(row.submitted) ? round1(10 * Math.min(1, row.submitted / students / SUBMISSION_RATIO)) : null,
     depth: videos !== null && row.total_videos > 0 ? round1(10 * Math.min(1, videos / row.total_videos)) : null,
     videos,
     videosTotal: row.total_videos || null,

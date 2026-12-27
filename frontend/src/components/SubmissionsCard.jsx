@@ -5,6 +5,7 @@ import { studentTeamScores } from '../lib/schoolScores.js'
 import { israelDate } from '../lib/programSchedule.js'
 import { teamsInSchool, studentCount } from '../lib/teams.js'
 import { schoolTeachers } from '../lib/schools.js'
+import { callsIn } from '../lib/submissionCalls.js'
 
 // How many students submitted challenge 1: per school and per LMS team, out of the students entered in the CRM.
 
@@ -25,26 +26,6 @@ function schoolRow(data, pool, school) {
     submitted: known.reduce((n, t) => n + t.submitted, 0),
     students: teachers.reduce((n, t) => n + teamsInSchool(t, school).reduce((m, team) => m + studentCount(team), 0), 0),
   }
-}
-
-// Who still has students to submit: per teacher of the school. Students from the CRM, else the LMS's registered.
-function callsIn(school, teachers, teams) {
-  const byTeacher = new Map()
-  for (const t of teams) {
-    const key = t.teacherId || t.label
-    if (!byTeacher.has(key)) byTeacher.set(key, [])
-    byTeacher.get(key).push(t)
-  }
-  return [...byTeacher].map(([key, own]) => {
-    const teacher = teachers.find(t => t.id === key)
-    const crm = teacher ? teamsInSchool(teacher, school).reduce((n, team) => n + studentCount(team), 0) : 0
-    const students = crm || own.reduce((n, t) => n + t.students, 0)
-    const submitted = own.reduce((n, t) => n + t.submitted, 0)
-    return {
-      key: `${school}|${key}`, school, name: teacher?.name || own[0].label, id: teacher?.id, phone: teacher?.phone,
-      fromLms: !crm, students, submitted, missing: Math.max(0, students - submitted),
-    }
-  })
 }
 
 /** `schools` = the schools to list. */
@@ -122,10 +103,22 @@ export default function SubmissionsCard({ pool, schools }) {
                     <span className="text-gray-500"> · {c.school}</span>
                   </span>
                   <span className="flex items-center gap-3">
-                    <span>חסרים <b>{c.missing}</b> (הגישו {c.submitted} מתוך {c.students}{c.fromLms ? ' הרשומים במערכת הלמידה' : ''})</span>
+                    <span>חסרים <b>{c.missing}</b> (הגישו {c.submitted} מתוך {c.students}{c.fromLms && !c.teams.length ? ' הרשומים במערכת הלמידה' : ''})</span>
                     {c.phone && <a href={`tel:${c.phone}`} dir="ltr" className="text-blue-600 hover:underline">{c.phone}</a>}
                   </span>
                 </div>
+                {c.teams.length > 0 && (
+                  <ul className="mt-0.5 pr-4 space-y-0.5 text-xs text-gray-600">
+                    {c.teams.map(t => (
+                      <li key={t.key} className="flex flex-wrap justify-between gap-2 bg-gray-50 rounded px-2 py-1">
+                        <span>{t.label}</span>
+                        <span>{t.students > 0
+                          ? <>הגישו <b>{t.submitted}</b> מתוך {t.students}{t.fromLms ? ' הרשומים במערכת הלמידה' : ''} · {percent(t.submitted, t.students)}</>
+                          : 'לא הוזן מספר תלמידים'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             ))}
           </ol>

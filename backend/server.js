@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
+import { isAllowedOrigin } from './src/services/allowedOrigins.js'
 import { requireOwner } from './src/middleware/ownerAuth.js'
 import googleRouter from './src/routes/google.js'
 import meetingsRouter from './src/routes/meetings.js'
@@ -17,14 +18,6 @@ const PORT = process.env.PORT || 3001
 // Note: CORS is enforced by the browser, so this blocks other *web pages* from
 // calling the API with a victim's session — it is not a substitute for real
 // auth against scripted (non-browser) requests; that's requireOwner below.
-const ALLOWED_ORIGINS = (
-  process.env.ALLOWED_ORIGINS ||
-  'https://comforting-pegasus-780af0.netlify.app,http://localhost:5173'
-)
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean)
-
 app.use(
   cors({
     origin(origin, callback) {
@@ -33,7 +26,7 @@ app.use(
       // disallowed origin is refused by omitting the CORS headers (callback
       // with false, not an Error) — the browser then blocks it, and we avoid
       // throwing a 500 with a stack trace on every rejected request.
-      if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true)
+      if (isAllowedOrigin(origin)) return callback(null, true)
       return callback(null, false)
     },
   })
